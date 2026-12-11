@@ -12,22 +12,41 @@ use uuid::Uuid;
 use super::{
     automation_store::{insert_run, scheduled_backup_due, BackupRun, RunInsert},
     files::{absolute_normalized, sibling_temp_path},
+    oss::upload_backup_archive,
     package::file_record,
+    retention::enforce_all_retention,
     BackupManifest,
 };
-use crate::state::{with_pool, AppState, SharedState};
+use crate::attachments::storage::keys::backup_object_key;
+use crate::state::{AppState, SharedState};
 
 const BACKUP_LOCK_REASON: &str = "consistent backup in progress";
+/// Fixed 64-bit key for PostgreSQL advisory locking across multi-replica deployments.
+const PG_BACKUP_ADVISORY_LOCK_KEY: i64 = 7_421_903_118_551_201;
 
 struct WorkCleanup(PathBuf);
-
 impl Drop for WorkCleanup {
     fn drop(&mut self) {
         super::remove_work_directory(&self.0);
     }
 }
 
+struct FileCleanup(Option<PathBuf>);
+impl FileCleanup {
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+impl Drop for FileCleanup {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 pub fn ensure_scheduler(state: SharedState) {
+    super::sweep_stale_work_directories(&state.config);
     if !state.config.backup.enabled
         || state
             .backup_runtime
@@ -66,7 +85,18 @@ pub async fn run_backup(
     let started_at = Utc::now();
     let timer = Instant::now();
     let _operation = state.lock_backup_operation().await;
-    let result = create_archive(state, id, includes_files).await;
+    let pg_lock = try_acquire_pg_backup_lock(state).await?;
+    if pg_lock.is_none()
+        && matches!(
+            state.database_pool(),
+            crate::storage::DatabasePool::Postgres(_)
+        )
+    {
+        bail!("another replica currently holds the PostgreSQL backup lock");
+    }
+    let result = create_and_publish_archive(state, id, includes_files).await;
+    release_pg_backup_lock(pg_lock).await;
+
     let completed_at = Utc::now();
     let duration_ms = timer.elapsed().as_millis().min(i64::MAX as u128) as i64;
     let database_kind = state.database_backend();
@@ -81,7 +111,10 @@ pub async fn run_backup(
                     status: "succeeded",
                     database_kind,
                     includes_files,
-                    artifact_path: Some(artifact.path.to_string_lossy().into_owned()),
+                    artifact_path: artifact
+                        .local_path
+                        .map(|p| p.to_string_lossy().into_owned()),
+                    remote_uri: artifact.remote_uri,
                     artifact_sha256: Some(artifact.sha256),
                     artifact_size_bytes: Some(artifact.size_bytes),
                     manifest_created_at: Some(artifact.manifest.created_at),
@@ -92,7 +125,9 @@ pub async fn run_backup(
                 },
             )
             .await?;
-            enforce_retention(state).await?;
+            if let Err(error) = enforce_all_retention(state).await {
+                tracing::warn!(backup_id = %id, "backup retention cleanup failed: {error:#}");
+            }
             row
         }
         Err(error) => {
@@ -106,6 +141,7 @@ pub async fn run_backup(
                     database_kind,
                     includes_files,
                     artifact_path: None,
+                    remote_uri: None,
                     artifact_sha256: None,
                     artifact_size_bytes: None,
                     manifest_created_at: None,
@@ -120,6 +156,30 @@ pub async fn run_backup(
         }
     };
     Ok(row)
+}
+
+async fn try_acquire_pg_backup_lock(
+    state: &AppState,
+) -> Result<Option<sqlx::pool::PoolConnection<sqlx::Postgres>>> {
+    let crate::storage::DatabasePool::Postgres(pool) = state.database_pool() else {
+        return Ok(None);
+    };
+    let mut conn = pool.acquire().await.context("acquire PG lock connection")?;
+    let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+        .bind(PG_BACKUP_ADVISORY_LOCK_KEY)
+        .fetch_one(&mut *conn)
+        .await
+        .context("acquire PG advisory backup lock")?;
+    Ok(acquired.then_some(conn))
+}
+
+async fn release_pg_backup_lock(conn: Option<sqlx::pool::PoolConnection<sqlx::Postgres>>) {
+    if let Some(mut conn) = conn {
+        let _ = sqlx::query("SELECT pg_advisory_unlock($1)")
+            .bind(PG_BACKUP_ADVISORY_LOCK_KEY)
+            .execute(&mut *conn)
+            .await;
+    }
 }
 
 pub async fn export_state(
@@ -174,79 +234,83 @@ async fn export_database(
     }
 }
 
-struct Artifact {
-    path: PathBuf,
+struct PublishedArtifact {
+    local_path: Option<PathBuf>,
+    remote_uri: Option<String>,
     sha256: String,
     size_bytes: i64,
     manifest: BackupManifest,
 }
 
-async fn create_archive(state: &AppState, id: Uuid, includes_files: bool) -> Result<Artifact> {
-    let destination = absolute_normalized(&state.config.backup.directory)?;
-    let attachments = absolute_normalized(&state.config.attachments.directory)?;
-    if destination.starts_with(&attachments) {
-        bail!("backup directory must not be inside the attachment directory");
-    }
-    fs::create_dir_all(&destination)
-        .with_context(|| format!("create backup destination {}", destination.display()))?;
+async fn create_and_publish_archive(
+    state: &AppState,
+    id: Uuid,
+    includes_files: bool,
+) -> Result<PublishedArtifact> {
+    let keeps_local = state.config.backup.keeps_local();
+    let resolved_oss = state
+        .config
+        .backup
+        .resolve_oss(&state.config.attachments.oss)?;
+
     let work = super::create_work_directory(&state.config, "scheduled")?;
     let _cleanup = WorkCleanup(work.clone());
     let package = work.join("package");
     let manifest = export_state(state, &package, includes_files).await?;
     super::read_and_verify(&package).context("verify generated backup package")?;
 
+    // Timestamp-first filename guarantees chronological lexicographical sorting across scopes.
     let scope = if includes_files { "complete" } else { "data" };
     let filename = format!(
-        "chat-room-auto-{scope}-{}-{}.{}",
-        manifest.created_at.format("%Y%m%d-%H%M%S-%3f"),
+        "chat-room-auto-{}-{scope}-{}.{}",
+        manifest.created_at.format("%Y%m%dT%H%M%S%3fZ"),
         id.simple(),
         super::ARCHIVE_EXTENSION
     );
-    let artifact = destination.join(filename);
-    let staged = sibling_temp_path(&artifact, "pack")?;
-    let package_for_task = package.clone();
-    let staged_for_task = staged.clone();
-    tokio::task::spawn_blocking(move || super::pack_archive(&package_for_task, &staged_for_task))
-        .await
-        .context("join backup archive task")??;
-    fs::rename(&staged, &artifact).context("publish backup archive")?;
-    let record = file_record(&artifact, Path::new("archive.tar.gz"))?;
-    Ok(Artifact {
-        path: artifact,
+
+    let (archive_path, local_path) = if keeps_local {
+        let destination = absolute_normalized(&state.config.backup.directory)?;
+        let attachments = absolute_normalized(&state.config.attachments.directory)?;
+        if destination.starts_with(&attachments) {
+            bail!("backup directory must not be inside the attachment directory");
+        }
+        fs::create_dir_all(&destination)
+            .with_context(|| format!("create backup destination {}", destination.display()))?;
+        let artifact = destination.join(&filename);
+        let staged = sibling_temp_path(&artifact, "pack")?;
+        let mut staged_guard = FileCleanup(Some(staged.clone()));
+        let pkg = package.clone();
+        let dst = staged.clone();
+        tokio::task::spawn_blocking(move || super::pack_archive(&pkg, &dst))
+            .await
+            .context("join backup archive task")??;
+        fs::rename(&staged, &artifact).context("publish backup archive")?;
+        staged_guard.disarm();
+        (artifact.clone(), Some(artifact))
+    } else {
+        let artifact = work.join(&filename);
+        let pkg = package.clone();
+        let dst = artifact.clone();
+        tokio::task::spawn_blocking(move || super::pack_archive(&pkg, &dst))
+            .await
+            .context("join backup archive task")??;
+        (artifact, None)
+    };
+
+    let record = file_record(&archive_path, Path::new("archive.tar.gz"))?;
+    let remote_uri = if let Some(oss) = &resolved_oss {
+        let key = backup_object_key(&oss.prefix, &filename, manifest.created_at);
+        upload_backup_archive(oss, &archive_path, &key).await?;
+        Some(format!("oss://{}/{key}", oss.bucket))
+    } else {
+        None
+    };
+
+    Ok(PublishedArtifact {
+        local_path,
+        remote_uri,
         sha256: record.sha256,
         size_bytes: i64::try_from(record.size_bytes).unwrap_or(i64::MAX),
         manifest,
     })
-}
-
-async fn enforce_retention(state: &AppState) -> Result<()> {
-    let destination = absolute_normalized(&state.config.backup.directory)?;
-    let mut artifacts = fs::read_dir(&destination)?
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| {
-                    name.starts_with("chat-room-auto-") && name.ends_with(".tar.gz")
-                })
-        })
-        .collect::<Vec<_>>();
-    artifacts.sort();
-    let remove_count = artifacts
-        .len()
-        .saturating_sub(state.config.backup.retention_count);
-    for path in artifacts.into_iter().take(remove_count) {
-        fs::remove_file(&path)
-            .with_context(|| format!("remove expired backup {}", path.display()))?;
-        let path = path.to_string_lossy().into_owned();
-        with_pool!(state, |pool| {
-            sqlx::query("UPDATE backup_runs SET artifact_path = NULL WHERE artifact_path = $1")
-                .bind(&path)
-                .execute(pool)
-                .await
-                .map(|_| ())
-        })?;
-    }
-    Ok(())
 }

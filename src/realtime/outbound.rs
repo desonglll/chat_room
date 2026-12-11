@@ -63,6 +63,14 @@ pub(super) fn spawn_chat_forwarder(
                         };
                         if frame_visible_to(&message, user_id) {
                             advance_message_cursor(&mut cursors.messages, &message);
+                            if let ChatMessage::Broadcast {
+                                message_id,
+                                timestamp,
+                                ..
+                            } = &message
+                            {
+                                cursors.late.sent(*message_id, *timestamp);
+                            }
                             if send_json(&mut sink, &message).await.is_err() {
                                 break;
                             }

@@ -10,6 +10,7 @@ import type { FavoriteItem } from '@tg/core'
 import { chatListStore, savedMessagesTimeline, savedSourceLine } from '@tg/core'
 import { Button, Modal, ScrollArea, TextField } from '@tg/ui'
 import { useStore } from 'zustand/react'
+import { attachmentPreviewUrl, fallBackToOriginal } from '../message/content/attachmentPreview'
 import { linkify } from '../message/content/linkify'
 import { favoritesApi } from './savedMessagesApi'
 import { t } from '../../i18n/index'
@@ -64,7 +65,14 @@ function SavedEntry({
         {source ? <p className="tg-saved__source">{source}</p> : null}
         {attachment ? (
           image ? (
-            <img className="tg-saved__image" src={attachment.download_url} alt={attachment.file_name} loading="lazy" />
+            <img
+              className="tg-saved__image"
+              src={attachmentPreviewUrl(attachment)}
+              alt={attachment.file_name}
+              loading="lazy"
+              decoding="async"
+              onError={fallBackToOriginal(attachment)}
+            />
           ) : (
             <a className="tg-saved__file" href={attachment.download_url} download={attachment.file_name}>
               📎 {attachment.file_name}

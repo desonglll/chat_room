@@ -111,6 +111,10 @@ impl AppState {
                 return false;
             }
         }
+        if cooldowns.len() >= 1024 {
+            let max_age = window.max(Duration::from_secs(300));
+            cooldowns.retain(|_, ts| now.duration_since(*ts) < max_age);
+        }
         cooldowns.insert(key, now);
         true
     }

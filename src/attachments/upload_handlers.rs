@@ -110,20 +110,14 @@ pub async fn create_upload(
         && session.received_bytes == 0
         && session.declared_size_bytes <= MAX_DIRECT_UPLOAD_BYTES
     {
-        match state
+        state
             .attachment_store()
-            .presign_upload(session.id, &session.mime_type)
+            .presign_upload(session.id, &session.mime_type, session.declared_size_bytes as u64)
             .await
-        {
-            Ok(target) => target,
-            Err(error) => {
-                tracing::warn!(
-                    upload_id = %session.id,
-                    "direct OSS upload signing failed; using server upload: {error:#}"
-                );
+            .unwrap_or_else(|error| {
+                tracing::warn!(upload_id = %session.id, "direct OSS signing failed; fallback: {error:#}");
                 None
-            }
-        }
+            })
     } else {
         None
     };
@@ -311,6 +305,8 @@ pub async fn complete_upload(
                     .content_hash
                     .clone()
                     .expect("direct upload requires a content hash"),
+                request.oss_upload_id.as_deref(),
+                &request.parts,
             )
             .await
     } else if let (Some(content_hash), Some(storage_key)) =

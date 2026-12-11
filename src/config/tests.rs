@@ -225,3 +225,34 @@ fn observability_accepts_only_fixed_dependency_names() {
         assert!(config.validate().is_err());
     }
 }
+
+#[test]
+fn oss_bucket_naming_and_backup_oss_validation() {
+    assert!(validate_oss_bucket_name("echo-chat-media-prod-sh", "bucket").is_ok());
+    for bad in [
+        "",
+        "ab",
+        "Bad_Bucket",
+        "bad.bucket",
+        "-leading",
+        "trailing-",
+    ] {
+        assert!(validate_oss_bucket_name(bad, "bucket").is_err(), "{bad}");
+    }
+    assert_eq!(
+        infer_oss_region("", "https://oss-cn-shanghai-internal.aliyuncs.com").as_deref(),
+        Some("cn-shanghai")
+    );
+    let valid_backup_oss: AppConfig = toml::from_str(
+        "[backup]\ntarget_backend = 'local+oss'\n[backup.oss]\nendpoint = 'https://oss-cn-shanghai.aliyuncs.com'\nbucket = 'echo-chat-backups-prod-sh'\naccess_key_id = 'id'\naccess_key_secret = 'secret'\nprefix = 'backups/postgres/prod'",
+    )
+    .unwrap();
+    let validated = valid_backup_oss.validate().unwrap();
+    let resolved = validated
+        .backup
+        .resolve_oss(&validated.attachments.oss)
+        .unwrap()
+        .unwrap();
+    assert_eq!(resolved.region.as_deref(), Some("cn-shanghai"));
+    assert_eq!(resolved.bucket, "echo-chat-backups-prod-sh");
+}

@@ -122,15 +122,14 @@ async fn hashed_upload_session_returns_a_short_lived_direct_oss_target() {
         Some(&hash),
     )
     .await;
-    assert_eq!(signed["direct_upload"]["method"], "PUT");
+    let direct = &signed["direct_upload"];
+    assert_eq!(direct["mode"], "single_put");
+    assert_eq!(direct["method"], "PUT");
     assert_eq!(
-        signed["direct_upload"]["headers"]["content-type"],
+        direct["headers"]["content-type"],
         "application/octet-stream"
     );
-    assert!(signed["direct_upload"]["url"]
-        .as_str()
-        .unwrap()
-        .contains("du"));
+    assert!(direct["url"].as_str().unwrap().contains("tmp/uploads/"));
     assert!(!signed.to_string().contains("must-not-leak"));
 }
 

@@ -76,6 +76,16 @@ pub async fn download_saved_gif(
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
         Err(error) => return StickerError::Database(error).into_response(),
     };
+    if let Ok(Some(direct_url)) =
+        state
+            .attachment_store()
+            .presign_download(&storage_key, &mime_type, true, "")
+    {
+        return crate::attachment_handlers::presigned_redirect_response(
+            direct_url,
+            state.attachment_store().download_redirect_cache_secs(),
+        );
+    }
     let size = size_bytes.max(0) as u64;
     let range_header = headers.get(RANGE).and_then(|value| value.to_str().ok());
     let range = match byte_range(range_header, size) {

@@ -450,12 +450,10 @@ async fn purge_deleted_chats(state: &AppState) -> anyhow::Result<u64> {
                 continue;
             }
             let still_used: bool = with_pool!(state, |pool| {
-                sqlx::query_scalar(
-                    "SELECT EXISTS(SELECT 1 FROM attachments WHERE storage_key = $1)",
-                )
-                .bind(&key)
-                .fetch_one(pool)
-                .await
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM attachments WHERE storage_key = $1) OR EXISTS(SELECT 1 FROM stickers WHERE storage_key = $1) OR EXISTS(SELECT 1 FROM user_saved_gifs WHERE storage_key = $1)")
+                    .bind(&key)
+                    .fetch_one(pool)
+                    .await
             })?;
             if !still_used {
                 let _guard = state.content_hash_locks().lock(&key).await;

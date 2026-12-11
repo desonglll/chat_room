@@ -72,11 +72,9 @@ impl AppState {
                 (key, size)
             }
             None => {
-                let size = self
-                    .attachment_store()
-                    .commit(staged, &content_hash)
-                    .await?;
-                (content_hash.clone(), size)
+                let target_key = super::storage::keys::blob_key(&content_hash);
+                let size = self.attachment_store().commit(staged, &target_key).await?;
+                (target_key, size)
             }
         };
         self.finalize_attachment_message(
@@ -132,11 +130,12 @@ impl AppState {
                 (key, size)
             }
             None => {
+                let target_key = super::storage::keys::blob_key(&content_hash);
                 let size = self
                     .attachment_store()
-                    .commit_chunked(upload_id, &content_hash)
+                    .commit_chunked(upload_id, &target_key)
                     .await?;
-                (content_hash.clone(), size)
+                (target_key, size)
             }
         };
         self.finalize_attachment_message(

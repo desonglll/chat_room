@@ -83,6 +83,16 @@ pub async fn download_sticker_file(
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
         Err(error) => return StickerError::Database(error).into_response(),
     };
+    if let Ok(Some(direct_url)) =
+        state
+            .attachment_store()
+            .presign_download(&storage_key, &mime_type, true, "")
+    {
+        return crate::attachment_handlers::presigned_redirect_response(
+            direct_url,
+            state.attachment_store().download_redirect_cache_secs(),
+        );
+    }
     let reader = match state
         .attachment_store()
         .open_range(&storage_key, 0, size_bytes as u64)

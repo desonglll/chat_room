@@ -29,7 +29,7 @@ mod vector_store;
 
 pub use admin::AdminConfig;
 pub use auth::AuthConfig;
-pub use backup::BackupConfig;
+pub use backup::{BackupConfig, BackupOssConfig, ResolvedBackupOss};
 pub use database::DatabaseConfig;
 pub use link_preview::LinkPreviewConfig;
 pub use map::MapConfig;
@@ -38,7 +38,10 @@ pub use performance::{RedisConfig, WorkQueueConfig};
 pub use public::{public_config, PublicConfig};
 pub use realtime::RealtimeConfig;
 pub use security::SecurityConfig;
-pub use storage::{AttachmentConfig, OssConfig, UploadConfig, DEFAULT_MAX_UPLOAD_MIB};
+pub use storage::{
+    infer_oss_region, validate_oss_bucket_name, validate_oss_prefix, AttachmentConfig, OssConfig,
+    UploadConfig, DEFAULT_MAX_UPLOAD_MIB,
+};
 pub use vector_store::VectorStoreConfig;
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -84,7 +87,7 @@ impl AppConfig {
         self.security.validate()?;
         self.web_push.validate()?;
         self.observability.validate()?;
-        self.backup.validate(self.attachments.oss.enabled)?;
+        self.backup.validate(&self.attachments.oss)?;
         self.admin.validate()?;
         self.redis.validate()?;
         self.work_queue.validate()?;

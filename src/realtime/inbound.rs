@@ -126,21 +126,22 @@ pub async fn handle_client_message(
             {
                 Ok(result) => {
                     let stored = result.message;
-                    let participants = state.chat_participants(room_id).await.unwrap_or_default();
-                    let mentions = extract_mentions(&stored.content, &participants, user.id);
-                    build_link_card(state, room_id, &stored, result.inserted && !no_link_preview);
-                    if result.inserted && !mentions.is_empty() {
-                        if let Err(error) =
-                            state.record_message_mentions(stored.id, &mentions).await
-                        {
-                            tracing::warn!("record message mentions failed: {}", error);
+                    if result.inserted && stored.content.contains('@') {
+                        let participants =
+                            state.chat_participants(room_id).await.unwrap_or_default();
+                        let mentions = extract_mentions(&stored.content, &participants, user.id);
+                        if !mentions.is_empty() {
+                            if let Err(err) =
+                                state.record_message_mentions(stored.id, &mentions).await
+                            {
+                                tracing::warn!("record message mentions failed: {err}");
+                            }
                         }
                     }
-                    if !result.inserted {
-                        state
-                            .broadcast(room_id, stored_message_to_chat(stored))
-                            .await;
-                    }
+                    build_link_card(state, room_id, &stored, result.inserted && !no_link_preview);
+                    state
+                        .broadcast(room_id, stored_message_to_chat(stored))
+                        .await;
                 }
                 Err(error) => {
                     tracing::error!("persist chat message failed: {}", error);

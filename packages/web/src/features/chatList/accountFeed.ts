@@ -63,9 +63,24 @@ export function startAccountFeed(options: AccountFeedOptions): () => void {
     }
   }
 
+  const scheduleReconnect = () => {
+    if (stopped || timer !== null) return
+    timer = options.clock.setTimeout(() => {
+      timer = null
+      connect()
+    }, reconnectDelayMs(attempt))
+    attempt += 1
+  }
+
   const connect = () => {
     if (stopped) return
-    const current = options.socketFactory(options.url)
+    let current: ReturnType<CoreSocketFactory>
+    try {
+      current = options.socketFactory(options.url)
+    } catch {
+      scheduleReconnect()
+      return
+    }
     socket = current
     current.onopen = () => {
       current.send(JSON.stringify({ token: options.token }))
@@ -78,15 +93,38 @@ export function startAccountFeed(options: AccountFeedOptions): () => void {
     }
     current.onclose = () => {
       if (stopped || socket !== current) return
-      timer = options.clock.setTimeout(connect, reconnectDelayMs(attempt))
-      attempt += 1
+      socket = null
+      scheduleReconnect()
     }
     current.onerror = null
+  }
+
+  const wakeReconnect = () => {
+    if (stopped || socket !== null) return
+    if (timer !== null) {
+      options.clock.clearTimeout(timer)
+      timer = null
+    }
+    attempt = 0
+    connect()
+  }
+
+  const hasWindow = typeof window !== 'undefined' && typeof window.addEventListener === 'function'
+  const onVisible = () => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') wakeReconnect()
+  }
+  if (hasWindow) {
+    window.addEventListener('online', wakeReconnect)
+    document.addEventListener('visibilitychange', onVisible)
   }
 
   connect()
   return () => {
     stopped = true
+    if (hasWindow) {
+      window.removeEventListener('online', wakeReconnect)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
     if (timer !== null) options.clock.clearTimeout(timer)
     socket?.close(1000, 'client closed')
     socket = null

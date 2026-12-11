@@ -153,33 +153,37 @@ impl AppState {
     }
 
     pub async fn session_user(&self, token: Uuid) -> Result<Option<User>, sqlx::Error> {
-        let cached = if let Some(cache) = self.redis_cache() {
-            match cache.get_session(token).await {
-                Ok(user) => user,
-                Err(error) => {
-                    tracing::warn!("read Redis session cache failed: {error:#}");
-                    None
-                }
-            }
-        } else {
-            None
+        let cached = match self.redis_cache() {
+            Some(cache) => cache.get_session(token).await.unwrap_or(None),
+            None => None,
         };
         let now = Utc::now();
-        let touched = with_pool!(self, |pool| {
-            sqlx::query("UPDATE sessions SET last_used_at = $1 WHERE id = $2 AND expires_at > $1")
-                .bind(now)
-                .bind(token)
-                .execute(pool)
-                .await
-                .map(|result| result.rows_affected())
+        let last_used: Option<Option<DateTime<Utc>>> = with_pool!(self, |pool| {
+            sqlx::query_scalar(
+                "SELECT last_used_at FROM sessions WHERE id = $1 AND expires_at > $2",
+            )
+            .bind(token)
+            .bind(now)
+            .fetch_optional(pool)
+            .await
         })?;
-        if touched == 0 {
+        let Some(last_used_at) = last_used else {
             if let (Some(cache), Some(user)) = (self.redis_cache(), cached.as_ref()) {
-                if let Err(error) = cache.delete_session(token, user.id).await {
-                    tracing::warn!("delete stale Redis session failed: {error:#}");
-                }
+                let _ = cache.delete_session(token, user.id).await;
             }
             return Ok(None);
+        };
+        if last_used_at
+            .is_none_or(|ts| now.signed_duration_since(ts) >= chrono::Duration::seconds(60))
+        {
+            let _ = with_pool!(self, |pool| {
+                sqlx::query("UPDATE sessions SET last_used_at = $1 WHERE id = $2")
+                    .bind(now)
+                    .bind(token)
+                    .execute(pool)
+                    .await
+                    .map(|_| ())
+            });
         }
         if cached.is_some() {
             return Ok(cached);

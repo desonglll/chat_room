@@ -68,8 +68,50 @@ pub async fn download_thumbnail(
     Path(id): Path<Uuid>,
     Query(access): Query<AttachmentAccess>,
 ) -> Response<Body> {
-    match thumbnail_bytes(&state, id, access.key).await {
-        Ok(Some(bytes)) => image_response(bytes),
+    let metadata = match state.attachment_metadata(id, access.key).await {
+        Ok(Some(metadata)) => metadata,
+        Ok(None) => return status(StatusCode::NOT_FOUND),
+        Err(error) => {
+            tracing::error!("attachment thumbnail metadata failed: {error:#}");
+            return status(StatusCode::INTERNAL_SERVER_ERROR);
+        }
+    };
+    if !thumbnailable(&metadata.mime_type) || metadata.size_bytes > MAX_SOURCE_BYTES {
+        return status(StatusCode::NOT_FOUND);
+    }
+    let store = state.attachment_store();
+    let hash_for_oss = metadata.content_hash.as_deref();
+    if store.direct_download_enabled() {
+        if let Some(hash) = hash_for_oss {
+            for (ext, ct) in [("jpg", "image/jpeg"), ("png", "image/png")] {
+                let thumb_key = super::storage::keys::thumbnail_key(hash, ext);
+                if store.oss_object_exists(&thumb_key).await.unwrap_or(false) {
+                    if let Ok(Some(url)) = store.presign_download(&thumb_key, ct, true, "") {
+                        return super::handlers::presigned_redirect_response(
+                            url,
+                            store.download_redirect_cache_secs(),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    match thumbnail_bytes_for_metadata(&state, id, &metadata).await {
+        Ok(Some(bytes)) => {
+            if let Some(hash) = hash_for_oss {
+                if store.oss_enabled() {
+                    let ct = stored_content_type(&bytes);
+                    let ext = if ct == "image/png" { "png" } else { "jpg" };
+                    let thumb_key = super::storage::keys::thumbnail_key(hash, ext);
+                    let store_bg = store.clone();
+                    let upload_bytes = bytes.clone();
+                    tokio::spawn(async move {
+                        let _ = store_bg.put_bytes_to_oss(&thumb_key, upload_bytes).await;
+                    });
+                }
+            }
+            image_response(bytes)
+        }
         Ok(None) => status(StatusCode::NOT_FOUND),
         Err(error) => {
             tracing::error!("attachment thumbnail failed: {error:#}");
@@ -78,18 +120,11 @@ pub async fn download_thumbnail(
     }
 }
 
-async fn thumbnail_bytes(
+async fn thumbnail_bytes_for_metadata(
     state: &SharedState,
     id: Uuid,
-    access_key: Uuid,
+    metadata: &crate::message_store::AttachmentMetadata,
 ) -> anyhow::Result<Option<Vec<u8>>> {
-    // Authorise first, every time — a cached file is never served on its own say-so.
-    let Some(metadata) = state.attachment_metadata(id, access_key).await? else {
-        return Ok(None);
-    };
-    if !thumbnailable(&metadata.mime_type) || metadata.size_bytes > MAX_SOURCE_BYTES {
-        return Ok(None);
-    }
     let store = state.attachment_store();
     let cached = cache_path(store.thumbnail_cache_dir(), id);
     if let Ok(bytes) = tokio::fs::read(&cached).await {

@@ -3,6 +3,7 @@
 use anyhow::Result;
 use uuid::Uuid;
 
+use crate::attachment_storage::CompletedUploadPart;
 use crate::message_store::MessagePlacement;
 use crate::models::{StoredMessage, User};
 use crate::state::AppState;
@@ -22,10 +23,12 @@ impl AppState {
         content: &str,
         placement: MessagePlacement,
         content_hash: String,
+        oss_upload_id: Option<&str>,
+        parts: &[CompletedUploadPart],
     ) -> Result<StoredMessage> {
         let direct_key = self
             .attachment_store()
-            .commit_direct(upload_id, &content_hash, size_bytes)
+            .commit_direct(upload_id, &content_hash, size_bytes, oss_upload_id, parts)
             .await?;
         let _guard = self.content_hash_locks().lock(&content_hash).await;
         let existing_key = self.healthy_storage_key(&content_hash).await?;

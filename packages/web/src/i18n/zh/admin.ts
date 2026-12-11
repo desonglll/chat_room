@@ -43,4 +43,13 @@ export const admin: Catalog = {
   'w.admin.purgeConfirm': '确认清理（无法撤销）',
   'w.admin.purged': '已删除 {0} 个附件对象（{1}）和 {2} 个聊天',
   'w.admin.menu': '管理后台',
+  'w.admin.backups': '数据库备份',
+  'w.admin.backupSchedule': '定时备份 {0} · 间隔 {1} 分钟 · 目标 {2} · 本地保留 {3} 份',
+  'w.admin.backupOn': '已开启',
+  'w.admin.backupOff': '未开启',
+  'w.admin.backupOss': 'OSS 桶 {0} · 前缀 {1} · 远端保留 {2} 份',
+  'w.admin.backupRunNow': '立即备份',
+  'w.admin.backupRunning': '备份中…',
+  'w.admin.backupEmpty': '暂无备份记录。',
+  'w.admin.backupSucceeded': '备份完成（{0}）',
 }

@@ -42,6 +42,7 @@ export function usePendingBatch(chatId: string, controller: ComposerController, 
   const [sending, setSending] = useState(false)
   const batchRef = useRef(batch)
   const previews = useRef(new Map<string, string>())
+  const abortRef = useRef<AbortController | null>(null)
 
   const update = useCallback((change: (current: PendingBatch<File>) => PendingBatch<File>) => {
     batchRef.current = change(batchRef.current)
@@ -56,6 +57,8 @@ export function usePendingBatch(chatId: string, controller: ComposerController, 
   }, [])
 
   const clear = useCallback(() => {
+    abortRef.current?.abort()
+    abortRef.current = null
     update(() => emptyPendingBatch())
     setRejected([])
   }, [update])
@@ -90,6 +93,10 @@ export function usePendingBatch(chatId: string, controller: ComposerController, 
   const send = useCallback(async () => {
     const token = selectToken(authStore.getState())
     if (!token || batchRef.current.items.length === 0) return
+    abortRef.current?.abort()
+    const abortController = new AbortController()
+    abortRef.current = abortController
+    const { signal } = abortController
     setSending(true)
     try {
       const topicId = activeTopicId(chatId)
@@ -98,7 +105,8 @@ export function usePendingBatch(chatId: string, controller: ComposerController, 
             {
               read: () => batchRef.current,
               update,
-              uploadChunks: (file, onProgress) => uploadChunks(browserFetch, { chatId, token, file, onProgress }),
+              uploadChunks: (file, onProgress) =>
+                uploadChunks(browserFetch, { chatId, token, file, onProgress, signal }),
               createAlbum: (uploadIds, caption, reply) =>
                 sendAlbum(browserFetch, { chatId, token, uploadIds, caption, replyTo: reply, topicId }),
               uploadStarted: (item) => controller.uploadStarted(item.kind),
@@ -119,6 +127,7 @@ export function usePendingBatch(chatId: string, controller: ComposerController, 
                   replyTo: reply,
                   topicId,
                   onProgress,
+                  signal,
                 }),
               uploadStarted: (item) => controller.uploadStarted(item.kind),
               uploadFinished: () => controller.uploadFinished(),
@@ -126,8 +135,9 @@ export function usePendingBatch(chatId: string, controller: ComposerController, 
             replyTo,
           )
       if (result.sent > 0) controller.consumeReply()
-      if (result.failed === 0) clear()
+      if (result.failed === 0 && !signal.aborted) clear()
     } finally {
+      if (abortRef.current === abortController) abortRef.current = null
       setSending(false)
     }
   }, [chatId, clear, controller, replyTo, update])

@@ -1,4 +1,5 @@
-//! Short-lived browser uploads and validation of their OSS objects.
+//! Short-lived browser direct uploads (Single-PUT and Multipart), zero-egress
+//! verification/promotion into canonical `blobs/sha256/...`, and presigned downloads.
 
 use std::collections::BTreeMap;
 
@@ -10,28 +11,124 @@ use sha2::{Digest, Sha256};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::keys::{blob_key, temp_upload_key};
+use super::multipart::{CompletedUploadPart, MultipartDirectTarget};
+use super::oss_v4::content_disposition_header;
 use super::{object_key, AttachmentStore};
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct DirectUploadTarget {
+    /// `"single_put"` or `"multipart"`.
+    pub mode: String,
     pub method: String,
     pub url: String,
     pub headers: BTreeMap<String, String>,
     pub expires_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub multipart: Option<MultipartDirectTarget>,
 }
 
 impl AttachmentStore {
+    pub fn direct_download_enabled(&self) -> bool {
+        self.direct_download_expiry.is_some() && self.oss_signer.is_some()
+    }
+
+    pub fn download_redirect_cache_secs(&self) -> u64 {
+        self.download_redirect_cache_secs
+    }
+
+    /// Generate a short-lived OSS V4 presigned GET URL with RFC 5987 Content-Disposition
+    /// so browsers download directly from OSS without traversing the Rust server.
+    pub fn presign_download(
+        &self,
+        storage_key: &str,
+        content_type: &str,
+        inline: bool,
+        file_name: &str,
+    ) -> Result<Option<String>> {
+        let (Some(expiry), Some(signer)) = (self.direct_download_expiry, &self.oss_signer) else {
+            return Ok(None);
+        };
+        let disposition = content_disposition_header(inline, file_name);
+        let cache_control = format!("private, max-age={}", expiry.as_secs());
+        let signed = signer.presign_get(
+            &object_key(storage_key),
+            content_type,
+            &disposition,
+            Some(&cache_control),
+            expiry,
+        )?;
+        Ok(Some(signed.url))
+    }
+
+    /// Upload a small derived object (such as a rendered thumbnail) directly to OSS.
+    pub async fn put_bytes_to_oss(&self, storage_key: &str, bytes: Vec<u8>) -> Result<bool> {
+        let Some(operator) = &self.oss else {
+            return Ok(false);
+        };
+        tokio::time::timeout(
+            self.oss_operation_timeout,
+            operator.write(&object_key(storage_key), bytes),
+        )
+        .await
+        .context("OSS put_bytes timed out")?
+        .context("OSS put_bytes failed")?;
+        Ok(true)
+    }
+
+    pub async fn oss_object_exists(&self, storage_key: &str) -> Result<bool> {
+        let Some(operator) = &self.oss else {
+            return Ok(false);
+        };
+        tokio::time::timeout(
+            self.oss_operation_timeout,
+            operator.exists(&object_key(storage_key)),
+        )
+        .await
+        .context("OSS exists check timed out")?
+        .context("OSS exists check failed")
+    }
+
     pub async fn presign_upload(
         &self,
         upload_id: Uuid,
         mime_type: &str,
+        declared_size_bytes: u64,
     ) -> Result<Option<DirectUploadTarget>> {
         let Some(expiry) = self.direct_upload_expiry else {
             return Ok(None);
         };
+        let oss_key = object_key(&temp_upload_key(upload_id));
+
+        if let Some(signer) = &self.oss_signer {
+            if declared_size_bytes > self.multipart_threshold_bytes {
+                return self
+                    .presign_multipart_upload(
+                        signer,
+                        &oss_key,
+                        mime_type,
+                        declared_size_bytes,
+                        expiry,
+                    )
+                    .await
+                    .map(Some);
+            }
+            let signed = signer
+                .presign_put(&oss_key, mime_type, declared_size_bytes, expiry)
+                .context("sign OSS V4 single-PUT upload")?;
+            return Ok(Some(DirectUploadTarget {
+                mode: "single_put".into(),
+                method: signed.method,
+                url: signed.url,
+                headers: signed.headers,
+                expires_at: signed.expires_at,
+                multipart: None,
+            }));
+        }
+
         let operator = self.oss.as_ref().context("OSS is not configured")?;
         let signed = operator
-            .presign_write_with(&object_key(&direct_storage_key(upload_id)), expiry)
+            .presign_write_with(&oss_key, expiry)
             .content_type(mime_type)
             .await
             .context("sign direct OSS attachment upload")?;
@@ -48,23 +145,33 @@ impl AttachmentStore {
         let expires_at = Utc::now()
             + chrono::Duration::from_std(expiry).context("OSS upload expiry is too large")?;
         Ok(Some(DirectUploadTarget {
+            mode: "single_put".into(),
             method: signed.method().to_string(),
             url: signed.uri().to_string(),
             headers,
             expires_at,
+            multipart: None,
         }))
     }
 
-    /// Verify size and SHA-256 before a direct object becomes message content.
+    /// Verify size and promote a browser-uploaded OSS object into `blobs/sha256/...`
+    /// without re-downloading bytes through Rust when using OSS V4 signing.
     pub async fn commit_direct(
         &self,
         upload_id: Uuid,
         expected_hash: &str,
         expected_size: i64,
+        oss_upload_id: Option<&str>,
+        parts: &[CompletedUploadPart],
     ) -> Result<String> {
         let operator = self.oss.as_ref().context("OSS is not configured")?;
-        let temporary_key = direct_storage_key(upload_id);
-        let oss_key = object_key(&temporary_key);
+        let oss_key = object_key(&temp_upload_key(upload_id));
+
+        if let Some(mp_id) = oss_upload_id.filter(|s| !s.trim().is_empty()) {
+            self.complete_multipart_on_oss(&oss_key, mp_id, parts)
+                .await?;
+        }
+
         let metadata = tokio::time::timeout(self.oss_operation_timeout, operator.stat(&oss_key))
             .await
             .context("stat direct OSS attachment timed out")?
@@ -78,7 +185,53 @@ impl AttachmentStore {
             );
         }
 
-        let reader = tokio::time::timeout(self.oss_operation_timeout, operator.reader(&oss_key))
+        let storage_key = blob_key(expected_hash);
+        let target_oss_key = object_key(&storage_key);
+
+        if self.oss_signer.is_none() {
+            self.verify_direct_hash_and_mirror(operator, &oss_key, &storage_key, expected_hash)
+                .await?;
+        }
+
+        let already_exists =
+            tokio::time::timeout(self.oss_operation_timeout, operator.exists(&target_oss_key))
+                .await
+                .ok()
+                .and_then(|r| r.ok())
+                .unwrap_or(false);
+        let promotion = if already_exists {
+            Ok(())
+        } else {
+            match tokio::time::timeout(
+                self.oss_operation_timeout,
+                operator.copy(&oss_key, &target_oss_key),
+            )
+            .await
+            {
+                Ok(Ok(_)) => Ok(()),
+                Ok(Err(error)) if self.local_mirror_enabled && self.oss_signer.is_none() => {
+                    tracing::warn!(storage_key, "direct OSS promotion failed: {error:#}");
+                    Ok(())
+                }
+                Ok(Err(error)) => {
+                    Err(anyhow::Error::new(error).context("promote direct OSS attachment"))
+                }
+                Err(_) => Err(anyhow::anyhow!("promote direct OSS attachment timed out")),
+            }
+        };
+        let _ = tokio::time::timeout(self.oss_operation_timeout, operator.delete(&oss_key)).await;
+        promotion?;
+        Ok(storage_key)
+    }
+
+    async fn verify_direct_hash_and_mirror(
+        &self,
+        operator: &opendal::Operator,
+        oss_key: &str,
+        storage_key: &str,
+        expected_hash: &str,
+    ) -> Result<()> {
+        let reader = tokio::time::timeout(self.oss_operation_timeout, operator.reader(oss_key))
             .await
             .context("open direct OSS attachment timed out")?
             .context("open direct OSS attachment")?;
@@ -92,12 +245,11 @@ impl AttachmentStore {
         } else {
             None
         };
-        loop {
-            let buffer = tokio::time::timeout(self.oss_operation_timeout, stream.try_next())
-                .await
-                .context("read direct OSS attachment timed out")?
-                .context("read direct OSS attachment")?;
-            let Some(buffer) = buffer else { break };
+        while let Some(buffer) = tokio::time::timeout(self.oss_operation_timeout, stream.try_next())
+            .await
+            .context("read direct OSS attachment timed out")?
+            .context("read direct OSS attachment")?
+        {
             for bytes in buffer {
                 hasher.update(&bytes);
                 if let Some(staged) = &mut local {
@@ -105,45 +257,15 @@ impl AttachmentStore {
                 }
             }
         }
-        let actual_hash = hex::encode(hasher.finalize());
-        if actual_hash != expected_hash {
+        if hex::encode(hasher.finalize()) != expected_hash {
             let _ =
-                tokio::time::timeout(self.oss_operation_timeout, operator.delete(&oss_key)).await;
+                tokio::time::timeout(self.oss_operation_timeout, operator.delete(oss_key)).await;
             bail!("direct OSS attachment does not match its declared SHA-256");
         }
-        let storage_key = format!("df{}", Uuid::new_v4().simple());
         if let Some(staged) = local {
-            self.publish_local_staged(staged, &storage_key).await?;
+            self.publish_local_staged(staged, storage_key).await?;
         }
-        let copied = tokio::time::timeout(
-            self.oss_operation_timeout,
-            operator.copy(&oss_key, &object_key(&storage_key)),
-        )
-        .await;
-        let promotion = match copied {
-            Ok(Ok(_)) => Ok(()),
-            Ok(Err(error)) if self.local_mirror_enabled => {
-                tracing::warn!(
-                    storage_key,
-                    "direct OSS promotion failed; retained local mirror: {error:#}"
-                );
-                Ok(())
-            }
-            Err(_) if self.local_mirror_enabled => {
-                tracing::warn!(
-                    storage_key,
-                    "direct OSS promotion timed out; retained local mirror"
-                );
-                Ok(())
-            }
-            Ok(Err(error)) => {
-                Err(anyhow::Error::new(error).context("promote direct OSS attachment"))
-            }
-            Err(_) => Err(anyhow::anyhow!("promote direct OSS attachment timed out")),
-        };
-        let _ = tokio::time::timeout(self.oss_operation_timeout, operator.delete(&oss_key)).await;
-        promotion?;
-        Ok(storage_key)
+        Ok(())
     }
 
     pub async fn discard_direct(&self, upload_id: Uuid) -> Result<()> {
@@ -153,109 +275,17 @@ impl AttachmentStore {
         let Some(operator) = &self.oss else {
             return Ok(());
         };
-        let storage_key = direct_storage_key(upload_id);
-        let oss_error = match tokio::time::timeout(
-            self.oss_operation_timeout,
-            operator.delete(&object_key(&storage_key)),
-        )
-        .await
-        {
-            Ok(Ok(())) => None,
+        let oss_key = object_key(&temp_upload_key(upload_id));
+        match tokio::time::timeout(self.oss_operation_timeout, operator.delete(&oss_key)).await {
+            Ok(Ok(())) => Ok(()),
             Ok(Err(error)) => {
-                Some(anyhow::Error::new(error).context("delete direct OSS attachment"))
+                Err(anyhow::Error::new(error).context("delete direct OSS attachment"))
             }
-            Err(_) => Some(anyhow::anyhow!("delete direct OSS attachment timed out")),
-        };
-        if self.local_mirror_enabled {
-            let path = self.path(&storage_key);
-            match tokio::fs::remove_file(&path).await {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error).context("delete direct local mirror"),
-            }
-        }
-        match oss_error {
-            Some(error) => Err(error),
-            None => Ok(()),
+            Err(_) => bail!("delete direct OSS attachment timed out"),
         }
     }
-}
-
-fn direct_storage_key(upload_id: Uuid) -> String {
-    format!("du{}", upload_id.simple())
 }
 
 #[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use opendal::{services, Operator};
-    use sha2::{Digest, Sha256};
-
-    use super::*;
-
-    async fn direct_store() -> (AttachmentStore, Operator) {
-        let root = super::super::test_directory();
-        let staging = root.join(".staging");
-        tokio::fs::create_dir_all(&staging).await.unwrap();
-        let remote_root = super::super::test_directory();
-        tokio::fs::create_dir_all(&remote_root).await.unwrap();
-        let operator = Operator::new(
-            services::Fs::default().root(remote_root.to_str().expect("UTF-8 test path")),
-        )
-        .unwrap();
-        let store = AttachmentStore {
-            root,
-            staging,
-            abandoned_upload_age: Duration::from_secs(3600),
-            oss: Some(operator.clone()),
-            local_mirror_enabled: true,
-            direct_upload_expiry: Some(Duration::from_secs(900)),
-            oss_operation_timeout: Duration::from_secs(5),
-        };
-        (store, operator)
-    }
-
-    #[tokio::test]
-    async fn direct_object_is_hashed_before_local_publication() {
-        let (store, remote) = direct_store().await;
-        let upload_id = Uuid::new_v4();
-        let bytes = b"verified direct object";
-        let storage_key = direct_storage_key(upload_id);
-        remote
-            .write(&object_key(&storage_key), bytes.to_vec())
-            .await
-            .unwrap();
-        let hash = hex::encode(Sha256::digest(bytes));
-
-        let committed = store
-            .commit_direct(upload_id, &hash, bytes.len() as i64)
-            .await
-            .unwrap();
-
-        assert_ne!(committed, storage_key);
-        assert_eq!(
-            tokio::fs::read(store.path(&committed)).await.unwrap(),
-            bytes
-        );
-        assert!(remote.exists(&object_key(&committed)).await.unwrap());
-        assert!(!remote.exists(&object_key(&storage_key)).await.unwrap());
-    }
-
-    #[tokio::test]
-    async fn direct_object_with_false_hash_is_deleted() {
-        let (store, remote) = direct_store().await;
-        let upload_id = Uuid::new_v4();
-        let storage_key = direct_storage_key(upload_id);
-        remote
-            .write(&object_key(&storage_key), b"tampered".to_vec())
-            .await
-            .unwrap();
-
-        let result = store.commit_direct(upload_id, &"0".repeat(64), 8).await;
-
-        assert!(result.is_err());
-        assert!(!remote.exists(&object_key(&storage_key)).await.unwrap());
-        assert!(tokio::fs::metadata(store.path(&storage_key)).await.is_err());
-    }
-}
+#[path = "direct_tests.rs"]
+mod tests;

@@ -58,6 +58,38 @@ export interface PurgeResult {
   rooms_deleted: number
 }
 
+export interface BackupRunItem {
+  id: string
+  trigger: string
+  status: string
+  database_kind: string
+  target_backend: string
+  includes_files: boolean
+  artifact_path: string | null
+  remote_uri: string | null
+  artifact_sha256: string | null
+  artifact_size_bytes: number | null
+  started_at: string
+  completed_at: string
+  duration_ms: number
+  error: string | null
+  checksum_status: string
+  artifact_available: boolean
+}
+
+export interface BackupStatusResponse {
+  enabled: boolean
+  interval_minutes: number
+  retention_count: number
+  target_backend: string
+  include_files: boolean
+  rpo_minutes: number
+  oss_bucket: string | null
+  oss_prefix: string | null
+  oss_retention_count: number | null
+  runs: BackupRunItem[]
+}
+
 export interface AdminApi {
   /** True for a system administrator; false on 401/403. */
   isAdmin(): Promise<boolean>
@@ -70,6 +102,8 @@ export interface AdminApi {
   grant(userId: string): Promise<SystemAdmin>
   revoke(userId: string): Promise<void>
   purge(): Promise<PurgeResult>
+  backups(): Promise<BackupStatusResponse>
+  runBackup(includeFiles?: boolean): Promise<BackupRunItem>
 }
 
 export function createAdminApi(client: ApiClient, token: () => string | null): AdminApi {
@@ -102,6 +136,12 @@ export function createAdminApi(client: ApiClient, token: () => string | null): A
       await client.request('DELETE', `/api/admin/system-admins/${encodePathSegment(userId)}`, auth())
     },
     purge: () => client.json<PurgeResult>('POST', '/api/admin/maintenance/purge', auth()),
+    backups: () => client.json<BackupStatusResponse>('GET', '/api/admin/backups', auth()),
+    runBackup: (includeFiles = false) =>
+      client.json<BackupRunItem>('POST', '/api/admin/backups/run', {
+        ...auth(),
+        body: { include_files: includeFiles },
+      }),
   }
 }
 

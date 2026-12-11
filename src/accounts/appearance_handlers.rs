@@ -236,6 +236,16 @@ pub async fn download_wallpaper_image(
         .await
         .map_err(internal)?
         .ok_or(StatusCode::NOT_FOUND)?;
+    if let Ok(Some(direct_url)) =
+        state
+            .attachment_store()
+            .presign_download(&image.storage_key, &image.mime_type, true, "")
+    {
+        return Ok(crate::attachment_handlers::presigned_redirect_response(
+            direct_url,
+            state.attachment_store().download_redirect_cache_secs(),
+        ));
+    }
     let reader = state
         .attachment_store()
         .open_range(&image.storage_key, 0, image.size_bytes as u64)

@@ -127,6 +127,39 @@ async fn metrics(State(state): State<SharedState>) -> impl IntoResponse {
             u8::from(up)
         ));
     }
+    if let Ok(backup) = crate::backup::latest_metrics(&state).await {
+        body.push_str(&format!(
+            "# TYPE chat_room_backup_runs_total counter\n\
+             chat_room_backup_runs_total{{status=\"succeeded\"}} {}\n\
+             chat_room_backup_runs_total{{status=\"failed\"}} {}\n",
+            backup.succeeded_total, backup.failed_total
+        ));
+        if let Some(ts) = backup.last_success_epoch_secs {
+            body.push_str(&format!(
+                "# TYPE chat_room_backup_last_success_timestamp_seconds gauge\n\
+                 chat_room_backup_last_success_timestamp_seconds {ts}\n"
+            ));
+        }
+        if let Some(ok) = backup.last_status_ok {
+            body.push_str(&format!(
+                "# TYPE chat_room_backup_last_status gauge\n\
+                 chat_room_backup_last_status {}\n",
+                u8::from(ok)
+            ));
+        }
+        if let Some(secs) = backup.last_duration_secs {
+            body.push_str(&format!(
+                "# TYPE chat_room_backup_last_duration_seconds gauge\n\
+                 chat_room_backup_last_duration_seconds {secs}\n"
+            ));
+        }
+        if let Some(bytes) = backup.last_size_bytes {
+            body.push_str(&format!(
+                "# TYPE chat_room_backup_last_size_bytes gauge\n\
+                 chat_room_backup_last_size_bytes {bytes}\n"
+            ));
+        }
+    }
     (
         [(CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],
         body,

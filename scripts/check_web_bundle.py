@@ -34,10 +34,11 @@ import gzip
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = ROOT / "packages" / "web" / "dist" / "assets"
+DIST = ROOT / "packages" / "web" / "dist"
+ASSETS = DIST / "assets"
 BUILD_HINT = "bun run -F '@tg/web' build"
 
-INDEX_HTML = ROOT / "packages" / "web" / "dist" / "index.html"
+INDEX_HTML = DIST / "index.html"
 
 # Gzipped size of what index.html loads before first paint (230 KB at the split).
 MAX_INITIAL_GZIP_BYTES = 300_000
@@ -63,6 +64,9 @@ def main() -> int:
         return 1
 
     files = sorted(p for p in ASSETS.iterdir() if p.suffix in {".js", ".css"})
+    root_theme = DIST / "theme-bootstrap.js"
+    if root_theme.is_file():
+        files.append(root_theme)
     if not files:
         print(f"error: no .js or .css in {ASSETS.relative_to(ROOT)}; run `{BUILD_HINT}` first")
         return 1

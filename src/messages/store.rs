@@ -59,10 +59,12 @@ pub struct MessagePlacement {
     pub topic_id: Option<Uuid>,
 }
 
+#[derive(FromRow)]
 pub struct AttachmentMetadata {
     pub file_name: String,
     pub mime_type: String,
     pub size_bytes: i64,
+    pub content_hash: Option<String>,
     pub storage_key: Option<String>,
 }
 
@@ -202,28 +204,21 @@ impl AppState {
         id: Uuid,
         access_key: Uuid,
     ) -> Result<Option<AttachmentMetadata>, sqlx::Error> {
-        let row: Option<(String, String, i64, Option<String>)> = with_pool!(self, |pool| {
+        with_pool!(self, |pool| {
             sqlx::query_as(
-                "SELECT file_name, mime_type, size_bytes, storage_key FROM attachments \
-             WHERE id = $1 AND access_key = $2 AND (EXISTS (\
-               SELECT 1 FROM messages WHERE messages.attachment_id = attachments.id \
-               AND messages.recalled_at IS NULL\
-             ) OR EXISTS (SELECT 1 FROM favorites \
-               WHERE favorites.attachment_id = attachments.id))",
+                "SELECT file_name, mime_type, size_bytes, content_hash, storage_key \
+                 FROM attachments WHERE id = $1 AND access_key = $2 AND (EXISTS (\
+                   SELECT 1 FROM messages JOIN chats ON chats.id = messages.room_id \
+                   WHERE messages.attachment_id = attachments.id \
+                   AND messages.recalled_at IS NULL AND chats.deleted_at IS NULL\
+                 ) OR EXISTS (SELECT 1 FROM favorites \
+                   WHERE favorites.attachment_id = attachments.id))",
             )
             .bind(id)
             .bind(access_key)
             .fetch_optional(pool)
             .await
-        })?;
-        Ok(row.map(
-            |(file_name, mime_type, size_bytes, storage_key)| AttachmentMetadata {
-                file_name,
-                mime_type,
-                size_bytes,
-                storage_key,
-            },
-        ))
+        })
     }
 
     pub(crate) async fn latest_message_cursor(

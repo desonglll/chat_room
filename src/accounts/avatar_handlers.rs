@@ -133,6 +133,19 @@ pub async fn download_avatar(
             return empty_response(StatusCode::INTERNAL_SERVER_ERROR);
         }
     };
+    if let Ok(Some(direct_url)) =
+        state
+            .attachment_store()
+            .presign_download(&avatar.storage_key, &avatar.mime_type, true, "")
+    {
+        return crate::attachment_handlers::presigned_redirect_response(
+            direct_url,
+            state
+                .attachment_store()
+                .download_redirect_cache_secs()
+                .min(300),
+        );
+    }
     let reader = match state
         .attachment_store()
         .open_range(&avatar.storage_key, 0, avatar.size_bytes as u64)

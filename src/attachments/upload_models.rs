@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::storage::DirectUploadTarget;
+use super::storage::{CompletedUploadPart, DirectUploadTarget};
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateUploadRequest {
@@ -43,4 +43,10 @@ pub struct CompleteUploadRequest {
     /// TG-204: the forum topic to post into; absent = General.
     #[serde(default)]
     pub topic_id: Option<Uuid>,
+    /// OSS Multipart upload identifier when the file was uploaded via direct multipart.
+    #[serde(default)]
+    pub oss_upload_id: Option<String>,
+    /// Uploaded multipart part numbers and ETags returned by OSS.
+    #[serde(default)]
+    pub parts: Vec<CompletedUploadPart>,
 }

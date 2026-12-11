@@ -112,7 +112,10 @@ pub async fn send_album(
         if session.status != "in_progress" {
             return Err(AlbumError::Conflict);
         }
-        if session.received_bytes != session.declared_size_bytes {
+        let direct_ready = session.received_bytes == 0
+            && session.content_hash.is_some()
+            && state.attachment_store().direct_upload_enabled();
+        if !direct_ready && session.received_bytes != session.declared_size_bytes {
             return Err(AlbumError::Invalid("upload_incomplete"));
         }
         if !is_album_media(&session.mime_type) {

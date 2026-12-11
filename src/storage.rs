@@ -35,7 +35,10 @@ pub async fn open_database(
         .foreign_keys(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
-        .busy_timeout(Duration::from_secs(5));
+        .busy_timeout(Duration::from_secs(5))
+        .pragma("cache_size", "-16000")
+        .pragma("temp_store", "MEMORY")
+        .pragma("mmap_size", "67108864");
 
     let pool = SqlitePoolOptions::new()
         .max_connections(3)
@@ -51,6 +54,9 @@ pub async fn open_database(
 pub async fn open_postgres_database(url: &str, max_connections: u32) -> Result<DatabasePool> {
     let pool = PgPoolOptions::new()
         .max_connections(max_connections)
+        .acquire_timeout(Duration::from_secs(10))
+        .idle_timeout(Duration::from_secs(300))
+        .max_lifetime(Duration::from_secs(1800))
         .connect(url)
         .await
         .context("open PostgreSQL database")?;

@@ -76,6 +76,105 @@ describe('uploadAttachment', () => {
     await expect(attempt).rejects.toBeInstanceOf(UploadError)
     await expect(attempt).rejects.toThrow('文件超出大小限制')
   })
+
+  test('uploads directly to OSS via single_put without sending chunks to the server', async () => {
+    const { calls, fetchImpl } = fakeFetch((url) => {
+      if (url.endsWith('/attachments/uploads')) {
+        return json({
+          upload_id: 'up-direct',
+          received_bytes: 0,
+          deduplicated: false,
+          direct_upload: {
+            mode: 'single_put',
+            method: 'PUT',
+            url: 'https://bucket.oss-cn-shanghai.aliyuncs.com/tmp/uploads/ab/up-direct?sig=1',
+            headers: { 'content-type': 'image/png' },
+          },
+        })
+      }
+      if (url.startsWith('https://bucket.oss-cn-shanghai.aliyuncs.com/')) {
+        return new Response(null, { status: 200 })
+      }
+      if (url.endsWith('/complete')) return json({ id: 'msg-direct' })
+      return json({}, 500)
+    })
+    const stored = await uploadAttachment(fetchImpl, {
+      chatId: 'c1',
+      token: 'tok',
+      file: file('photo.png', 16),
+      caption: '',
+      replyTo: null,
+      onProgress: () => undefined,
+    })
+    expect(stored).toMatchObject({ id: 'msg-direct' })
+    expect(JSON.parse(calls[0]!.body as string).content_hash).toMatch(/^[a-f0-9]{64}$/)
+    expect(calls.some((c) => c.url.includes('/chunks'))).toBe(false)
+    expect(calls[1]!.url).toContain('https://bucket.oss-cn-shanghai.aliyuncs.com/')
+  })
+
+  test('uploads large files via OSS multipart and forwards ETags on complete', async () => {
+    const { calls, fetchImpl } = fakeFetch((url) => {
+      if (url.endsWith('/attachments/uploads')) {
+        return json({
+          upload_id: 'up-mp',
+          received_bytes: 0,
+          deduplicated: false,
+          direct_upload: {
+            mode: 'multipart',
+            method: 'PUT',
+            url: '',
+            multipart: {
+              oss_upload_id: 'oss-mp-123',
+              part_size_bytes: 5,
+              parts: [
+                { part_number: 1, offset: 0, size_bytes: 5, url: 'https://oss.example/part1' },
+                { part_number: 2, offset: 5, size_bytes: 5, url: 'https://oss.example/part2' },
+              ],
+            },
+          },
+        })
+      }
+      if (url === 'https://oss.example/part1') return new Response(null, { status: 200, headers: { ETag: '"e1"' } })
+      if (url === 'https://oss.example/part2') return new Response(null, { status: 200, headers: { ETag: '"e2"' } })
+      if (url.endsWith('/complete')) return json({ id: 'msg-mp' })
+      return json({}, 500)
+    })
+    const stored = await uploadAttachment(fetchImpl, {
+      chatId: 'c1',
+      token: 'tok',
+      file: file('video.mp4', 10),
+      caption: '',
+      replyTo: null,
+      onProgress: () => undefined,
+    })
+    expect(stored).toMatchObject({ id: 'msg-mp' })
+    const completeBody = JSON.parse(calls.at(-1)!.body as string)
+    expect(completeBody.oss_upload_id).toBe('oss-mp-123')
+    expect(completeBody.parts).toEqual([
+      { part_number: 1, etag: '"e1"' },
+      { part_number: 2, etag: '"e2"' },
+    ])
+  })
+
+  test('skips upload entirely when server reports deduplicated', async () => {
+    const { calls, fetchImpl } = fakeFetch((url) => {
+      if (url.endsWith('/attachments/uploads')) {
+        return json({ upload_id: 'up-dedup', received_bytes: 12, deduplicated: true })
+      }
+      if (url.endsWith('/complete')) return json({ id: 'msg-dedup' })
+      return json({}, 500)
+    })
+    const stored = await uploadAttachment(fetchImpl, {
+      chatId: 'c1',
+      token: 'tok',
+      file: file('dup.png', 12),
+      caption: '',
+      replyTo: null,
+      onProgress: () => undefined,
+    })
+    expect(stored).toMatchObject({ id: 'msg-dedup' })
+    expect(calls).toHaveLength(2)
+  })
 })
 
 describe('sendPendingBatch', () => {

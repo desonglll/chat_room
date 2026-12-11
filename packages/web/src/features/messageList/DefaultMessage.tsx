@@ -10,6 +10,7 @@
 import type { BroadcastMessage, DisplayMessage, UploadMessage } from '@tg/core'
 import { speaker } from '@tg/core'
 import { Avatar } from '@tg/ui'
+import { attachmentPreviewUrl, fallBackToOriginal } from '../message/content/attachmentPreview'
 import { useMessageListActions } from './messageListActions'
 import type { MessageRenderContext } from './renderContract'
 import { t } from '../../i18n/index'
@@ -33,7 +34,13 @@ function Attachment({ message }: { message: BroadcastMessage }) {
   if (attachment.mime_type.startsWith('image/') && !attachment.is_sensitive) {
     return (
       <span className="tg-mlist-default__media">
-        <img src={attachment.download_url} alt={attachment.file_name} loading="lazy" decoding="async" />
+        <img
+          src={attachmentPreviewUrl(attachment)}
+          alt={attachment.file_name}
+          loading="lazy"
+          decoding="async"
+          onError={fallBackToOriginal(attachment)}
+        />
       </span>
     )
   }

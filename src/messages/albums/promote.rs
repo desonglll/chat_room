@@ -37,6 +37,19 @@ impl AppState {
             .await?;
         let (content_hash, storage_key) = if staged == declared {
             self.publish_staged(session, declared).await?
+        } else if staged == 0
+            && session.received_bytes == 0
+            && self.attachment_store().direct_upload_enabled()
+        {
+            let hash = session
+                .content_hash
+                .clone()
+                .context("direct album upload missing content hash")?;
+            let key = self
+                .attachment_store()
+                .commit_direct(upload_id, &hash, session.declared_size_bytes, None, &[])
+                .await?;
+            (hash, key)
         } else if staged == 0 {
             self.reuse_published(session).await?
         } else {

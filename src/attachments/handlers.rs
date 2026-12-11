@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
+pub(crate) use super::view::presigned_redirect_response;
 use crate::message_store::NewAttachment;
 use crate::models::{Chat, StoredMessage, User};
 use crate::realtime::protocol::stored_message_to_chat;
@@ -143,6 +144,22 @@ pub async fn download_attachment(
         }
     };
 
+    let storage_key = metadata
+        .storage_key
+        .clone()
+        .unwrap_or_else(|| id.simple().to_string());
+    let inline = previewable_mime(&metadata.mime_type);
+    if let Ok(Some(direct_url)) = state.attachment_store().presign_download(
+        &storage_key,
+        &metadata.mime_type,
+        inline,
+        &metadata.file_name,
+    ) {
+        return presigned_redirect_response(
+            direct_url,
+            state.attachment_store().download_redirect_cache_secs(),
+        );
+    }
     let range = match requested_range(&headers, metadata.size_bytes) {
         Ok(range) => range,
         Err(()) => {
@@ -156,10 +173,6 @@ pub async fn download_attachment(
     };
     let (start, end) = range.unwrap_or((0, metadata.size_bytes - 1));
     let length = end - start + 1;
-    let storage_key = metadata
-        .storage_key
-        .clone()
-        .unwrap_or_else(|| id.simple().to_string());
     let reader = match state
         .attachment_store()
         .open_range(&storage_key, start as u64, length as u64)
@@ -172,42 +185,37 @@ pub async fn download_attachment(
         }
     };
 
-    let status = if range.is_some() {
+    let mut response = Response::new(Body::from_stream(ReaderStream::new(reader)));
+    *response.status_mut() = if range.is_some() {
         StatusCode::PARTIAL_CONTENT
     } else {
         StatusCode::OK
     };
-    let mut response = Response::new(Body::from_stream(ReaderStream::new(reader)));
-    *response.status_mut() = status;
-    let response_headers = response.headers_mut();
-    response_headers.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    response_headers.insert(
+    let h = response.headers_mut();
+    h.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    h.insert(
         CACHE_CONTROL,
         HeaderValue::from_static("private, max-age=31536000, immutable"),
     );
-    response_headers.insert(
-        CONTENT_LENGTH,
-        HeaderValue::from_str(&length.to_string()).unwrap(),
-    );
-    response_headers.insert(
+    h.insert(CONTENT_LENGTH, HeaderValue::from(length as u64));
+    h.insert(
         CONTENT_TYPE,
         HeaderValue::from_str(&metadata.mime_type)
             .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
     );
-    response_headers.insert(
+    let disp = super::storage::oss_v4::content_disposition_header(inline, &metadata.file_name);
+    h.insert(
         CONTENT_DISPOSITION,
-        HeaderValue::from_static(if previewable_mime(&metadata.mime_type) {
-            "inline"
-        } else {
-            "attachment"
+        HeaderValue::from_str(&disp).unwrap_or_else(|_| {
+            HeaderValue::from_static(if inline { "inline" } else { "attachment" })
         }),
     );
-    response_headers.insert(
+    h.insert(
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),
     );
     if range.is_some() {
-        response_headers.insert(
+        h.insert(
             CONTENT_RANGE,
             HeaderValue::from_str(&format!("bytes {start}-{end}/{}", metadata.size_bytes)).unwrap(),
         );

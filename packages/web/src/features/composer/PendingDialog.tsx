@@ -76,15 +76,13 @@ export function PendingDialog({ pending }: PendingDialogProps) {
   return (
     <Modal
       open={open}
-      onClose={() => {
-        if (!pending.sending) pending.clear()
-      }}
+      onClose={pending.clear}
       title={pendingBatchTitle(batch)}
       size="md"
       className="tg-compose__pending"
       footer={
         <>
-          <Button variant="text" disabled={pending.sending} onClick={pending.clear}>
+          <Button variant="text" onClick={pending.clear}>
             {t('w.composer.4d0b46')}
           </Button>
           <Button variant="filled" loading={pending.sending} onClick={() => void pending.send()}>

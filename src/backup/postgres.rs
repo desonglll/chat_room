@@ -1,4 +1,4 @@
-use std::{ffi::OsStr, fs, path::Path, process::Stdio};
+use std::{ffi::OsStr, fs, path::Path, process::Stdio, time::Duration};
 
 use anyhow::{bail, Context, Result};
 use tokio::process::Command;
@@ -63,18 +63,29 @@ async fn export_into(
     includes_files: bool,
 ) -> Result<BackupManifest> {
     let dump = staging.join(DUMP_FILE);
-    run_command(
+    let timeout = Duration::from_secs(config.backup.timeout_secs);
+    let lock_wait = format!("--lock-wait-timeout={}", config.backup.lock_wait_timeout_ms);
+    let pg_env = postgres_env_from_url(database_url);
+
+    // Use --compress=0 to avoid wasting CPU double-compressing inside the outer .tar.gz.
+    run_pg_command(
         "pg_dump",
-        [
+        &[
             OsStr::new("--format=custom"),
+            OsStr::new("--compress=0"),
+            OsStr::new(&lock_wait),
             OsStr::new("--file"),
             dump.as_os_str(),
-            OsStr::new("--dbname"),
-            OsStr::new(database_url),
         ],
+        &pg_env,
+        database_url,
+        timeout,
     )
     .await
     .context("create PostgreSQL dump")?;
+
+    // Verify custom-format dump TOC is readable before archiving/uploading.
+    verify_postgres_dump(&dump, timeout.min(Duration::from_secs(120))).await?;
 
     let mut files = vec![file_record(&dump, Path::new(DUMP_FILE))?];
     if includes_files {
@@ -92,6 +103,29 @@ async fn export_into(
         }
     }
     create_manifest(staging, "postgres", includes_files, files)
+}
+
+/// Read-only verification that `pg_restore --list` can parse the dump header and TOC.
+pub async fn verify_postgres_dump(dump: &Path, timeout: Duration) -> Result<()> {
+    let mut command = Command::new("pg_restore");
+    command
+        .args([OsStr::new("--list"), dump.as_os_str()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(timeout, command.output())
+        .await
+        .context("pg_restore --list timed out")?
+        .context("start pg_restore --list; ensure PostgreSQL client tools are installed")?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!(
+            "pg_restore --list failed with {}: {}",
+            output.status,
+            stderr.trim()
+        );
+    }
+    Ok(())
 }
 
 pub async fn restore_postgres(
@@ -114,19 +148,22 @@ pub async fn restore_postgres(
         None
     };
     let dump = input.join(&manifest.dump_file);
-    run_command(
+    let timeout = Duration::from_secs(config.backup.timeout_secs);
+    let pg_env = postgres_env_from_url(database_url);
+    run_pg_command(
         "pg_restore",
-        [
+        &[
             OsStr::new("--clean"),
             OsStr::new("--if-exists"),
             OsStr::new("--no-owner"),
             OsStr::new("--no-privileges"),
             OsStr::new("--exit-on-error"),
             OsStr::new("--single-transaction"),
-            OsStr::new("--dbname"),
-            OsStr::new(database_url),
             dump.as_os_str(),
         ],
+        &pg_env,
+        database_url,
+        timeout,
     )
     .await
     .context("restore PostgreSQL dump")?;
@@ -162,15 +199,87 @@ fn validate_backup_config(config: &AppConfig, includes_files: bool) -> Result<()
     Ok(())
 }
 
-async fn run_command<const N: usize>(program: &str, arguments: [&OsStr; N]) -> Result<()> {
+/// Extract connection fields into PG* environment variables so the password is never
+/// exposed in `/proc/<pid>/cmdline` or `ps` output.
+fn postgres_env_from_url(database_url: &str) -> Option<Vec<(&'static str, String)>> {
+    let parsed = reqwest::Url::parse(database_url).ok()?;
+    if !matches!(parsed.scheme(), "postgres" | "postgresql") {
+        return None;
+    }
+    let mut env = Vec::new();
+    if let Some(host) = parsed.host_str() {
+        env.push(("PGHOST", host.to_owned()));
+    }
+    if let Some(port) = parsed.port() {
+        env.push(("PGPORT", port.to_string()));
+    }
+    if !parsed.username().is_empty() {
+        env.push(("PGUSER", percent_decode_simple(parsed.username())));
+    }
+    if let Some(password) = parsed.password() {
+        env.push(("PGPASSWORD", percent_decode_simple(password)));
+    }
+    let db = parsed.path().trim_start_matches('/');
+    if !db.is_empty() {
+        env.push(("PGDATABASE", percent_decode_simple(db)));
+    }
+    for (k, v) in parsed.query_pairs() {
+        if k.eq_ignore_ascii_case("sslmode") && !v.is_empty() {
+            env.push(("PGSSLMODE", v.into_owned()));
+        }
+    }
+    Some(env)
+}
+
+fn percent_decode_simple(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex_str, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+async fn run_pg_command(
+    program: &str,
+    arguments: &[&OsStr],
+    pg_env: &Option<Vec<(&'static str, String)>>,
+    fallback_url: &str,
+    timeout: Duration,
+) -> Result<()> {
     let mut command = Command::new(program);
-    command
-        .args(arguments)
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
-    let output = command.output().await.with_context(|| {
-        format!("start {program}; ensure PostgreSQL client tools are installed")
-    })?;
+    command.stdin(Stdio::null()).kill_on_drop(true);
+    if let Some(vars) = pg_env {
+        for (k, v) in vars {
+            command.env(k, v);
+        }
+        // `pg_restore` needs `--dbname` (reads PGDATABASE when set via env).
+        if program == "pg_restore" {
+            if let Some((_, db)) = vars.iter().find(|(k, _)| *k == "PGDATABASE") {
+                command.arg("--dbname").arg(db);
+            }
+        }
+        command.args(arguments);
+    } else {
+        command.args(arguments).arg("--dbname").arg(fallback_url);
+    }
+    let output = tokio::time::timeout(timeout, command.output())
+        .await
+        .with_context(|| format!("{program} timed out after {}s", timeout.as_secs()))?
+        .with_context(|| {
+            format!("start {program}; ensure PostgreSQL client tools are installed")
+        })?;
     if output.status.success() {
         return Ok(());
     }

@@ -111,8 +111,12 @@ pub fn build_app_with_web(state: Arc<AppState>, web_enabled: bool) -> Router {
         admin_backups::reject_during_restore,
     ))
     .layer(cors)
+    .layer(tower_http::compression::CompressionLayer::new())
     .layer(axum::middleware::from_fn_with_state(
-        security::content_security_policy(&state.config.map.tile_url),
+        security::content_security_policy_with_media(
+            &state.config.map.tile_url,
+            state.config.attachments.oss.browser_origin().as_deref(),
+        ),
         security::security_headers,
     ))
     .layer(axum::middleware::from_fn(observability::request_context))

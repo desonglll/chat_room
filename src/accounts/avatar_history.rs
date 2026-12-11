@@ -206,6 +206,19 @@ pub async fn download_history_avatar(
         .into_iter()
         .find(|row| row.storage_key == avatar_id)
         .ok_or(StatusCode::NOT_FOUND)?;
+    if let Ok(Some(direct_url)) =
+        state
+            .attachment_store()
+            .presign_download(&row.storage_key, &row.mime_type, true, "")
+    {
+        return Ok(crate::attachment_handlers::presigned_redirect_response(
+            direct_url,
+            state
+                .attachment_store()
+                .download_redirect_cache_secs()
+                .min(300),
+        ));
+    }
     let reader = state
         .attachment_store()
         .open_range(&row.storage_key, 0, row.size_bytes as u64)

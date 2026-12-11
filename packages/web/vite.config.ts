@@ -28,6 +28,19 @@ export default defineConfig({
       input: { main: 'index.html', sw: 'src/sw/sw.ts' },
       output: {
         entryFileNames: (chunk) => (chunk.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js'),
+        manualChunks(id) {
+          if (
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules/react-dom/') ||
+            id.includes('node_modules/react-router')
+          ) {
+            return 'vendor-react'
+          }
+          if (id.includes('node_modules/react-virtuoso/') || id.includes('node_modules/motion/')) {
+            return 'vendor-ui'
+          }
+          return undefined
+        },
       },
     },
   },

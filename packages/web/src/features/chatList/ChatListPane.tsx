@@ -42,6 +42,7 @@ import { t } from '../../i18n/index'
 
 export interface ChatListPaneProps {
   collapsed?: boolean | undefined
+  inert?: boolean | undefined
   onToggleCollapsed?: (() => void) | undefined
 }
 
@@ -67,7 +68,7 @@ function toggleNightMode() {
   settingsStore.getState().persist(browserStorage)
 }
 
-export function ChatListPane({ collapsed = false, onToggleCollapsed }: ChatListPaneProps) {
+export function ChatListPane({ collapsed = false, inert = false, onToggleCollapsed }: ChatListPaneProps) {
   const currentUserId = useStore(authStore, (state) => state.session?.user.id ?? '')
   const token = useStore(authStore, selectToken)
   const conversations = useStore(chatListStore, (state) => state.conversations)
@@ -174,7 +175,12 @@ export function ChatListPane({ collapsed = false, onToggleCollapsed }: ChatListP
   const empty = !loading && !failed && view.rows.length === 0 && !showArchiveRow
 
   return (
-    <nav className="tg-chatlist" aria-label={t('w.chatList.b77b64')} data-collapsed={collapsed || undefined}>
+    <nav
+      className="tg-chatlist"
+      aria-label={t('w.chatList.b77b64')}
+      data-collapsed={collapsed || undefined}
+      inert={inert || undefined}
+    >
       <ChatListHeader
         folder={folder}
         collapsed={collapsed}

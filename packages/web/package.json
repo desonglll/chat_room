@@ -15,12 +15,10 @@
   "dependencies": {
     "@tg/core": "workspace:*",
     "@tg/ui": "workspace:*",
-    "dompurify": "^3.4.16",
     "emoji-picker-element": "^1.29.1",
     "emoji-picker-element-data": "^1.8.0",
     "leaflet": "1.9.4",
     "lottie-web": "^5.13.0",
-    "marked": "^18.0.14",
     "motion": "^13.4.6",
     "pako": "^3.0.2",
     "plyr": "^3.8.4",

@@ -20,7 +20,11 @@ import {
 declare const self: ServiceWorkerGlobalScope
 
 const CACHED_AT = 'x-tg-cached-at'
+const TRIM_EVERY_WRITES = 20
+const TRIM_INTERVAL_MS = 30_000
 let limits: CacheLimits = DEFAULT_LIMITS
+let mediaWritesSinceTrim = 0
+let lastTrimAt = 0
 
 // No skipWaiting on install: a new version waits until the user accepts the update prompt
 // (the client posts `skip-waiting`), so a running session is never swapped underneath.
@@ -61,7 +65,15 @@ async function cacheFirst(request: Request, cacheName: string, trim: boolean): P
   // Only a complete 200 is cacheable; `cache.put` rejects a 206 and would fail the response.
   if (response.status === 200 && response.type === 'basic') {
     await cache.put(request, trim ? await stamp(response.clone()) : response.clone())
-    if (trim) void trimMedia()
+    if (trim) {
+      mediaWritesSinceTrim += 1
+      const now = Date.now()
+      if (mediaWritesSinceTrim >= TRIM_EVERY_WRITES || now - lastTrimAt >= TRIM_INTERVAL_MS) {
+        mediaWritesSinceTrim = 0
+        lastTrimAt = now
+        void trimMedia()
+      }
+    }
   }
   return response
 }

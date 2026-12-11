@@ -43,4 +43,13 @@ export const admin: Catalog = {
   'w.admin.purgeConfirm': 'Confirm clean-up (cannot be undone)',
   'w.admin.purged': 'Deleted {0} attachment objects ({1}) and {2} chats',
   'w.admin.menu': 'Administration',
+  'w.admin.backups': 'Database backups',
+  'w.admin.backupSchedule': 'Schedule {0} · every {1} min · target {2} · retain {3}',
+  'w.admin.backupOn': 'enabled',
+  'w.admin.backupOff': 'disabled',
+  'w.admin.backupOss': 'OSS bucket {0} · prefix {1} · retain {2}',
+  'w.admin.backupRunNow': 'Run backup now',
+  'w.admin.backupRunning': 'Running…',
+  'w.admin.backupEmpty': 'No backups recorded yet.',
+  'w.admin.backupSucceeded': 'Backup completed ({0})',
 }

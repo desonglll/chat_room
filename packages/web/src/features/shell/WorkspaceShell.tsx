@@ -20,6 +20,7 @@ import { ChatOverlays } from '../chat/ChatOverlays'
 import { ChatListPane } from '../chatList/ChatListPane'
 import { useChatListSync } from '../chatList/useChatListSync'
 import { SettingsHost } from '../settings/shell'
+import { settingsNavigation } from '../settings/shell/settingsNavigation'
 import { StickerOverlays } from '../sticker/StickerOverlays'
 import { ChatWallpaper } from '../wallpaper/ChatWallpaper'
 import { UpdateBanner } from '../pwa/UpdateBanner'
@@ -33,6 +34,7 @@ import { useSidebarLayout } from './useSidebarLayout'
 export function WorkspaceShell() {
   const token = useStore(authStore, selectToken)
   const infoOpen = useStore(uiStore, (state) => state.activePanel === 'chatInfo')
+  const settingsOpen = useStore(settingsNavigation, (state) => state.open)
   const chatMatch = useMatch('/chat/:chatId/*')
   // TG-903: on phones the main pane is shown for every page, not only chats (contacts,
   // notifications, saved messages… were unreachable at 390 px). Only `/` shows the list.
@@ -59,7 +61,11 @@ export function WorkspaceShell() {
       data-mobile-view={chatOpen ? 'chat' : 'list'}
     >
       <div className="tg-shell__sidebar" inert={mobile && chatOpen}>
-        <ChatListPane collapsed={collapsed} onToggleCollapsed={mobile ? undefined : toggleCollapsed} />
+        <ChatListPane
+          collapsed={collapsed}
+          inert={settingsOpen}
+          onToggleCollapsed={mobile ? undefined : toggleCollapsed}
+        />
         {mobile ? null : <SidebarResizer layout={layout} onPreview={preview} onCommit={commit} />}
         <SettingsHost />
       </div>

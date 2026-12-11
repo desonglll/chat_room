@@ -8,20 +8,30 @@ import { lazy, Suspense } from 'react'
 import type { ReactNode } from 'react'
 import { authStore } from '@tg/core'
 import { useStore } from 'zustand/react'
-import { createBrowserRouter, Navigate } from 'react-router-dom'
+import { createBrowserRouter, Navigate, useLocation } from 'react-router-dom'
 import { LoginPage } from '../features/auth/LoginPage'
 import { ForumChatRoute, ForumTopicRoute } from '../features/forum/ForumRoutes'
 import { EmptyChatState } from '../features/shell/EmptyChatState'
 import { WorkspaceShell } from '../features/shell/WorkspaceShell'
 
+function safeNextPath(search: string): string {
+  const next = new URLSearchParams(search).get('next') ?? ''
+  return next.startsWith('/') && !next.startsWith('//') ? next : '/'
+}
+
 function RequireSession({ children }: { children: ReactNode }) {
   const authenticated = useStore(authStore, (state) => state.session !== null)
-  return authenticated ? children : <Navigate to="/login" replace />
+  const location = useLocation()
+  if (authenticated) return children
+  const target = `${location.pathname}${location.search}`
+  const to = target && target !== '/' ? `/login?next=${encodeURIComponent(target)}` : '/login'
+  return <Navigate to={to} replace />
 }
 
 function AnonymousOnly({ children }: { children: ReactNode }) {
   const authenticated = useStore(authStore, (state) => state.session !== null)
-  return authenticated ? <Navigate to="/" replace /> : children
+  const location = useLocation()
+  return authenticated ? <Navigate to={safeNextPath(location.search)} replace /> : children
 }
 
 // TG-806: deep-link and secondary routes load on first visit, not on first paint.

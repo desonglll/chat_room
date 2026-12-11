@@ -10,6 +10,7 @@ import { Button } from '@tg/ui'
 import { t } from '../../i18n/index'
 import { socialApi } from '../contacts/socialApi'
 import { AdminAccess } from './AdminAccess'
+import { AdminBackups } from './AdminBackups'
 import { adminApi } from './adminApi'
 import { AdminChats } from './AdminChats'
 import { AdminOverviewCard } from './AdminOverviewCard'
@@ -48,6 +49,7 @@ export function AdminPage({ api = adminApi, social = socialApi }: { api?: AdminA
         <>
           <AdminOverviewCard overview={overview} />
           <AdminChats api={api} overview={overview} />
+          <AdminBackups api={api} />
           <AdminAccess api={api} social={social} />
           <section className="tg-admin__card" aria-label={t('w.admin.maintenance')}>
             <h3>{t('w.admin.maintenance')}</h3>

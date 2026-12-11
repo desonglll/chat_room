@@ -4,8 +4,10 @@ mod archive;
 mod automation;
 mod automation_store;
 mod files;
+pub mod oss;
 mod package;
 mod postgres;
+mod retention;
 mod sqlite;
 
 use std::{fs, path::PathBuf};
@@ -17,7 +19,9 @@ use crate::config::AppConfig;
 
 pub use archive::{pack_archive, unpack_archive};
 pub use automation::{ensure_scheduler, export_state, run_backup};
-pub use automation_store::{status, BackupRun, BackupStatus};
+pub use automation_store::{
+    latest_metrics, status, BackupMetricsSnapshot, BackupRun, BackupStatus,
+};
 pub use package::{read_and_verify, BackupFile, BackupManifest};
 pub use postgres::{export_postgres, export_postgres_scoped, restore_postgres};
 pub use sqlite::{export_sqlite_scoped, restore_sqlite};
@@ -50,5 +54,16 @@ pub fn remove_work_directory(path: &std::path::Path) {
         if error.kind() != std::io::ErrorKind::NotFound {
             tracing::warn!(path = %path.display(), "remove backup work directory failed: {error}");
         }
+    }
+}
+
+/// Remove leftover `.backup-work/*` directories after an unexpected crash or SIGKILL.
+pub fn sweep_stale_work_directories(config: &AppConfig) {
+    let root = config.attachments.directory.join(".backup-work");
+    let Ok(entries) = fs::read_dir(&root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        remove_work_directory(&entry.path());
     }
 }

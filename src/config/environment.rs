@@ -29,7 +29,8 @@ fn apply_with(config: &mut AppConfig, mut value: impl FnMut(&str) -> Option<Stri
     );
     set_parsed(
         &mut config.admin.deleted_room_retention_days,
-        value("CHAT_ROOM_ADMIN_DELETED_CHAT_RETENTION_DAYS"),
+        value("CHAT_ROOM_ADMIN_DELETED_CHAT_RETENTION_DAYS")
+            .or_else(|| value("CHAT_ROOM_ADMIN_DELETED_ROOM_RETENTION_DAYS")),
     );
     set_parsed(
         &mut config.observability.json_logs,
@@ -87,12 +88,32 @@ fn apply_oss(config: &mut AppConfig, value: &mut impl FnMut(&str) -> Option<Stri
         value("CHAT_ROOM_OSS_DIRECT_UPLOAD_ENABLED"),
     );
     set_parsed(
+        &mut oss.direct_download_enabled,
+        value("CHAT_ROOM_OSS_DIRECT_DOWNLOAD_ENABLED"),
+    );
+    set_parsed(
         &mut oss.presign_expiry_secs,
         value("CHAT_ROOM_OSS_PRESIGN_EXPIRY_SECS"),
     );
     set_parsed(
+        &mut oss.download_presign_expiry_secs,
+        value("CHAT_ROOM_OSS_DOWNLOAD_PRESIGN_EXPIRY_SECS"),
+    );
+    set_parsed(
+        &mut oss.download_redirect_cache_secs,
+        value("CHAT_ROOM_OSS_DOWNLOAD_REDIRECT_CACHE_SECS"),
+    );
+    set_parsed(
         &mut oss.operation_timeout_secs,
         value("CHAT_ROOM_OSS_OPERATION_TIMEOUT_SECS"),
+    );
+    set_parsed(
+        &mut oss.multipart_threshold_mib,
+        value("CHAT_ROOM_OSS_MULTIPART_THRESHOLD_MIB"),
+    );
+    set_parsed(
+        &mut oss.multipart_part_size_mib,
+        value("CHAT_ROOM_OSS_MULTIPART_PART_SIZE_MIB"),
     );
     set_string(
         &mut oss.presign_endpoint,
@@ -102,6 +123,7 @@ fn apply_oss(config: &mut AppConfig, value: &mut impl FnMut(&str) -> Option<Stri
         &mut oss.presign_addressing_style,
         value("CHAT_ROOM_OSS_PRESIGN_ADDRESSING_STYLE"),
     );
+    set_string(&mut oss.region, value("CHAT_ROOM_OSS_REGION"));
     set_string(&mut oss.endpoint, value("CHAT_ROOM_OSS_ENDPOINT"));
     set_string(&mut oss.bucket, value("CHAT_ROOM_OSS_BUCKET"));
     set_string(&mut oss.access_key_id, value("CHAT_ROOM_OSS_ACCESS_KEY_ID"));
@@ -110,6 +132,10 @@ fn apply_oss(config: &mut AppConfig, value: &mut impl FnMut(&str) -> Option<Stri
         value("CHAT_ROOM_OSS_ACCESS_KEY_SECRET"),
     );
     set_string(&mut oss.root, value("CHAT_ROOM_OSS_ROOT"));
+    set_string(
+        &mut oss.server_side_encryption,
+        value("CHAT_ROOM_OSS_SERVER_SIDE_ENCRYPTION"),
+    );
 }
 
 fn apply_database(config: &mut AppConfig, value: &mut impl FnMut(&str) -> Option<String>) {

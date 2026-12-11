@@ -9,15 +9,50 @@ use reqwest::Url;
 
 const BEFORE_IMG: &str =
     "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data: blob:";
-const AFTER_IMG: &str = "; media-src 'self' blob:; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:";
+const BEFORE_MEDIA: &str = "; media-src 'self' blob:";
+const BETWEEN_MEDIA_AND_CONNECT: &str =
+    "; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:";
 
 /// The policy for a deployment whose map tiles come from `tile_url`.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn content_security_policy(tile_url: &str) -> HeaderValue {
+    content_security_policy_with_media(tile_url, None)
+}
+
+/// The policy for a deployment whose map tiles come from `tile_url` and whose
+/// direct OSS media traffic (upload PUT/POST and download/thumbnail GET) targets
+/// an optional validated browser origin.
+pub fn content_security_policy_with_media(
+    tile_url: &str,
+    media_origin: Option<&str>,
+) -> HeaderValue {
     let tiles = tile_image_source(tile_url)
         .map(|source| format!(" {source}"))
         .unwrap_or_default();
-    HeaderValue::from_str(&format!("{BEFORE_IMG}{tiles}{AFTER_IMG}"))
-        .expect("the CSP is built from checked ASCII only")
+    let media = media_origin
+        .and_then(safe_origin_source)
+        .map(|origin| format!(" {origin}"))
+        .unwrap_or_default();
+    HeaderValue::from_str(&format!(
+        "{BEFORE_IMG}{tiles}{media}{BEFORE_MEDIA}{media}{BETWEEN_MEDIA_AND_CONNECT}{media}"
+    ))
+    .expect("the CSP is built from checked ASCII only")
+}
+
+/// Validate a single `http(s)://host[:port]` origin for safe CSP admission.
+pub fn safe_origin_source(raw: &str) -> Option<String> {
+    let url = Url::parse(raw.trim()).ok()?;
+    let scheme = url.scheme();
+    if !matches!(scheme, "http" | "https") || !url.username().is_empty() {
+        return None;
+    }
+    let host = url.host_str()?;
+    let safe = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-';
+    if host.is_empty() || !host.chars().all(safe) {
+        return None;
+    }
+    let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+    Some(format!("{scheme}://{host}{port}"))
 }
 
 /// The CSP source that admits the tiles of `template`, or `None` when nothing extra is needed

@@ -5,8 +5,12 @@
 
 mod direct;
 mod durable;
+pub mod keys;
+mod multipart;
+pub mod oss_v4;
 
 pub use direct::DirectUploadTarget;
+pub use multipart::{CompletedUploadPart, MultipartDirectTarget, MultipartPartTarget};
 
 use std::{path::Path, path::PathBuf, time::Duration};
 
@@ -25,8 +29,14 @@ pub struct AttachmentStore {
     staging: PathBuf,
     abandoned_upload_age: Duration,
     oss: Option<Operator>,
+    oss_signer: Option<oss_v4::OssV4Signer>,
+    http_client: reqwest::Client,
     local_mirror_enabled: bool,
     direct_upload_expiry: Option<Duration>,
+    direct_download_expiry: Option<Duration>,
+    download_redirect_cache_secs: u64,
+    multipart_threshold_bytes: u64,
+    multipart_part_size_bytes: u64,
     oss_operation_timeout: Duration,
 }
 
@@ -91,14 +101,31 @@ impl AttachmentStore {
         } else {
             None
         };
+        let oss_signer =
+            if oss.enabled && (oss.direct_upload_enabled || oss.direct_download_enabled) {
+                Some(oss_v4::OssV4Signer::from_config(oss).context("build Aliyun OSS V4 signer")?)
+            } else {
+                None
+            };
+        let http_client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(oss.operation_timeout_secs))
+            .build()
+            .context("build attachment OSS HTTP client")?;
         let store = Self {
             root,
             staging,
             abandoned_upload_age,
             oss: operator,
+            oss_signer,
+            http_client,
             local_mirror_enabled: oss.enabled && oss.local_mirror_enabled,
             direct_upload_expiry: (oss.enabled && oss.direct_upload_enabled)
                 .then(|| Duration::from_secs(oss.presign_expiry_secs)),
+            direct_download_expiry: (oss.enabled && oss.direct_download_enabled)
+                .then(|| Duration::from_secs(oss.download_presign_expiry_secs)),
+            download_redirect_cache_secs: oss.download_redirect_cache_secs,
+            multipart_threshold_bytes: oss.multipart_threshold_bytes(),
+            multipart_part_size_bytes: oss.multipart_part_size_bytes(),
             oss_operation_timeout: Duration::from_secs(oss.operation_timeout_secs),
         };
         store.clear_staging().await?;
@@ -206,7 +233,7 @@ impl AttachmentStore {
     }
 
     pub fn path(&self, key: &str) -> PathBuf {
-        self.root.join(&key[..2]).join(key)
+        self.root.join(object_key(key))
     }
 
     /// TG-1302: derived image thumbnails, cached locally even with OSS (they regenerate from
@@ -260,9 +287,9 @@ impl AttachmentStore {
     }
 }
 
-/// Same sharding scheme as the local `path()` helper, as an OSS object key.
+/// Same relative path scheme as the local `path()` helper, as an OSS object key.
 pub(super) fn object_key(key: &str) -> String {
-    format!("{}/{}", &key[..2], key)
+    keys::resolve_object_key(key)
 }
 
 /// Stream a file through SHA-256 without loading it fully into memory.
