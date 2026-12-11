@@ -110,21 +110,18 @@ export function startAccountFeed(options: AccountFeedOptions): () => void {
   }
 
   const hasWindow = typeof window !== 'undefined' && typeof window.addEventListener === 'function'
+  const hasDocument = typeof document !== 'undefined' && typeof document.addEventListener === 'function'
   const onVisible = () => {
-    if (typeof document === 'undefined' || document.visibilityState === 'visible') wakeReconnect()
+    if (!hasDocument || document.visibilityState === 'visible') wakeReconnect()
   }
-  if (hasWindow) {
-    window.addEventListener('online', wakeReconnect)
-    document.addEventListener('visibilitychange', onVisible)
-  }
+  if (hasWindow) window.addEventListener('online', wakeReconnect)
+  if (hasDocument) document.addEventListener('visibilitychange', onVisible)
 
   connect()
   return () => {
     stopped = true
-    if (hasWindow) {
-      window.removeEventListener('online', wakeReconnect)
-      document.removeEventListener('visibilitychange', onVisible)
-    }
+    if (hasWindow) window.removeEventListener('online', wakeReconnect)
+    if (hasDocument) document.removeEventListener('visibilitychange', onVisible)
     if (timer !== null) options.clock.clearTimeout(timer)
     socket?.close(1000, 'client closed')
     socket = null
