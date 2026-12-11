@@ -70,9 +70,28 @@ fn presign_get_embeds_rfc5987_disposition_and_content_type() {
         )
         .unwrap();
     assert_eq!(req.method, "GET");
-    assert!(req.url.contains("response-content-type=application%2Fpdf"));
+    assert!(!req.url.contains("response-content-type="));
     assert!(req.url.contains("response-content-disposition="));
     assert!(req.url.contains("x-oss-additional-headers=host"));
+
+    let cname_signer = OssV4Signer::from_config(&OssConfig {
+        presign_endpoint: "https://media.example.com".into(),
+        presign_addressing_style: "path".into(),
+        ..oss
+    })
+    .unwrap();
+    let cname_req = cname_signer
+        .presign_get(
+            "blobs/sha256/ba/78/ba78",
+            "application/pdf",
+            &disp,
+            Some("private, max-age=900"),
+            Duration::from_secs(900),
+        )
+        .unwrap();
+    assert!(cname_req
+        .url
+        .contains("response-content-type=application%2Fpdf"));
 }
 
 #[test]

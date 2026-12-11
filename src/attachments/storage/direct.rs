@@ -62,13 +62,20 @@ impl AttachmentStore {
     }
 
     /// Upload a small derived object (such as a rendered thumbnail) directly to OSS.
-    pub async fn put_bytes_to_oss(&self, storage_key: &str, bytes: Vec<u8>) -> Result<bool> {
+    pub async fn put_bytes_to_oss(
+        &self,
+        storage_key: &str,
+        bytes: Vec<u8>,
+        content_type: &str,
+    ) -> Result<bool> {
         let Some(operator) = &self.oss else {
             return Ok(false);
         };
         tokio::time::timeout(
             self.oss_operation_timeout,
-            operator.write(&object_key(storage_key), bytes),
+            operator
+                .write_with(&object_key(storage_key), bytes)
+                .content_type(content_type),
         )
         .await
         .context("OSS put_bytes timed out")?

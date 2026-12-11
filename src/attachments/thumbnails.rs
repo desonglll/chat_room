@@ -106,7 +106,9 @@ pub async fn download_thumbnail(
                     let store_bg = store.clone();
                     let upload_bytes = bytes.clone();
                     tokio::spawn(async move {
-                        let _ = store_bg.put_bytes_to_oss(&thumb_key, upload_bytes).await;
+                        let _ = store_bg
+                            .put_bytes_to_oss(&thumb_key, upload_bytes, ct)
+                            .await;
                     });
                 }
             }

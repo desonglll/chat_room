@@ -17,6 +17,7 @@ mod crypto;
 use crypto::hmac_sha256;
 use crypto::{
     canonical_headers_for_header_auth, canonical_query_string, derive_v4_signature, encode_path,
+    is_default_oss_endpoint,
 };
 pub use crypto::{content_disposition_header, extract_xml_tag};
 
@@ -50,14 +51,11 @@ impl OssV4Signer {
             .infer_region()
             .context("attachments.oss.region could not be inferred from endpoint")?;
         let internal_endpoint = config.endpoint.trim().trim_end_matches('/').to_owned();
-        let presign_endpoint = if config.presign_endpoint.trim().is_empty() {
+        let presign_raw = config.presign_endpoint.trim().trim_end_matches('/');
+        let presign_endpoint = if presign_raw.is_empty() {
             internal_endpoint.clone()
         } else {
-            config
-                .presign_endpoint
-                .trim()
-                .trim_end_matches('/')
-                .to_owned()
+            presign_raw.to_owned()
         };
         let root = config.root.trim().trim_matches('/').to_owned();
         Ok(Self {
@@ -149,7 +147,9 @@ impl OssV4Signer {
     ) -> Result<PresignedRequest> {
         let now = Utc::now();
         let mut query = BTreeMap::new();
-        query.insert("response-content-type".into(), content_type.to_owned());
+        if !is_default_oss_endpoint(&self.presign_endpoint) && !content_type.is_empty() {
+            query.insert("response-content-type".into(), content_type.to_owned());
+        }
         query.insert(
             "response-content-disposition".into(),
             disposition.to_owned(),

@@ -143,3 +143,17 @@ pub fn extract_xml_tag(xml: &str, tag: &str) -> Result<String> {
     }
     Ok(value.to_owned())
 }
+
+/// Aliyun OSS forbids `response-content-type` query overrides on default `*.aliyuncs.com`
+/// endpoints (HTTP 400 InvalidRequest); custom CNAME domains still accept it.
+pub(super) fn is_default_oss_endpoint(endpoint: &str) -> bool {
+    reqwest::Url::parse(endpoint)
+        .ok()
+        .and_then(|url| {
+            url.host_str().map(|host| {
+                let host = host.to_ascii_lowercase();
+                host == "aliyuncs.com" || host.ends_with(".aliyuncs.com")
+            })
+        })
+        .unwrap_or(false)
+}
