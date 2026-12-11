@@ -91,7 +91,8 @@ impl AttachmentStore {
                 .bucket(&oss.bucket)
                 .access_key_id(&oss.access_key_id)
                 .access_key_secret(&oss.access_key_secret)
-                .root(&oss.root);
+                .root(&oss.root)
+                .server_side_encryption(&oss.server_side_encryption);
             if !oss.presign_endpoint.trim().is_empty() {
                 builder = builder
                     .presign_endpoint(&oss.presign_endpoint)

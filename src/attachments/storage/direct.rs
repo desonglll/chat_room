@@ -1,5 +1,5 @@
-//! Short-lived browser direct uploads (Single-PUT and Multipart), zero-egress
-//! verification/promotion into canonical `blobs/sha256/...`, and presigned downloads.
+//! Short-lived browser uploads and downloads, with verified promotion into
+//! canonical `blobs/sha256/...` objects.
 
 use std::collections::BTreeMap;
 
@@ -154,8 +154,8 @@ impl AttachmentStore {
         }))
     }
 
-    /// Verify size and promote a browser-uploaded OSS object into `blobs/sha256/...`
-    /// without re-downloading bytes through Rust when using OSS V4 signing.
+    /// Publish verified bytes under their content hash. Copy the browser-writable
+    /// object to a private snapshot so a live PUT URL cannot change it during verification.
     pub async fn commit_direct(
         &self,
         upload_id: Uuid,
@@ -172,13 +172,36 @@ impl AttachmentStore {
                 .await?;
         }
 
-        let metadata = tokio::time::timeout(self.oss_operation_timeout, operator.stat(&oss_key))
+        let snapshot = temp_upload_key(Uuid::new_v4());
+        let result = async {
+            tokio::time::timeout(
+                self.oss_operation_timeout,
+                operator.copy(&oss_key, &snapshot),
+            )
+            .await
+            .context("snapshot direct OSS attachment timed out")?
+            .context("snapshot direct OSS attachment")?;
+            self.promote_direct_snapshot(operator, &snapshot, expected_hash, expected_size)
+                .await
+        }
+        .await;
+        let _ = tokio::time::timeout(self.oss_operation_timeout, operator.delete(&snapshot)).await;
+        let _ = tokio::time::timeout(self.oss_operation_timeout, operator.delete(&oss_key)).await;
+        result
+    }
+
+    async fn promote_direct_snapshot(
+        &self,
+        operator: &opendal::Operator,
+        snapshot: &str,
+        expected_hash: &str,
+        expected_size: i64,
+    ) -> Result<String> {
+        let metadata = tokio::time::timeout(self.oss_operation_timeout, operator.stat(snapshot))
             .await
             .context("stat direct OSS attachment timed out")?
             .context("stat direct OSS attachment")?;
         if metadata.content_length() != expected_size as u64 {
-            let _ =
-                tokio::time::timeout(self.oss_operation_timeout, operator.delete(&oss_key)).await;
             bail!(
                 "direct OSS attachment size mismatch: expected {expected_size}, got {}",
                 metadata.content_length()
@@ -187,11 +210,8 @@ impl AttachmentStore {
 
         let storage_key = blob_key(expected_hash);
         let target_oss_key = object_key(&storage_key);
-
-        if self.oss_signer.is_none() {
-            self.verify_direct_hash_and_mirror(operator, &oss_key, &storage_key, expected_hash)
-                .await?;
-        }
+        self.verify_direct_hash_and_mirror(operator, snapshot, &storage_key, expected_hash)
+            .await?;
 
         let already_exists =
             tokio::time::timeout(self.oss_operation_timeout, operator.exists(&target_oss_key))
@@ -204,7 +224,7 @@ impl AttachmentStore {
         } else {
             match tokio::time::timeout(
                 self.oss_operation_timeout,
-                operator.copy(&oss_key, &target_oss_key),
+                operator.copy(snapshot, &target_oss_key),
             )
             .await
             {
@@ -219,7 +239,6 @@ impl AttachmentStore {
                 Err(_) => Err(anyhow::anyhow!("promote direct OSS attachment timed out")),
             }
         };
-        let _ = tokio::time::timeout(self.oss_operation_timeout, operator.delete(&oss_key)).await;
         promotion?;
         Ok(storage_key)
     }
@@ -258,8 +277,6 @@ impl AttachmentStore {
             }
         }
         if hex::encode(hasher.finalize()) != expected_hash {
-            let _ =
-                tokio::time::timeout(self.oss_operation_timeout, operator.delete(oss_key)).await;
             bail!("direct OSS attachment does not match its declared SHA-256");
         }
         if let Some(staged) = local {

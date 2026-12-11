@@ -90,25 +90,28 @@ impl OssV4Signer {
         expiry: Duration,
     ) -> Result<PresignedRequest> {
         let now = Utc::now();
-        let mut client_headers = BTreeMap::new();
-        client_headers.insert("content-type".into(), mime_type.to_owned());
-        if !self.server_side_encryption.is_empty() {
-            client_headers.insert(
-                "x-oss-server-side-encryption".into(),
-                self.server_side_encryption.clone(),
-            );
-        }
         let mut signed_only = BTreeMap::new();
         signed_only.insert("content-length".into(), content_length.to_string());
         self.presign_query(
             "PUT",
             relative_key,
             BTreeMap::new(),
-            client_headers,
+            self.upload_headers(mime_type),
             signed_only,
             expiry,
             now,
         )
+    }
+
+    pub(super) fn upload_headers(&self, mime_type: &str) -> BTreeMap<String, String> {
+        let mut headers = BTreeMap::from([("content-type".into(), mime_type.to_owned())]);
+        if !self.server_side_encryption.is_empty() {
+            headers.insert(
+                "x-oss-server-side-encryption".into(),
+                self.server_side_encryption.clone(),
+            );
+        }
+        headers
     }
 
     pub fn presign_upload_part(
@@ -171,21 +174,19 @@ impl OssV4Signer {
         relative_key: &str,
         query: BTreeMap<String, Option<String>>,
         extra_headers: BTreeMap<String, String>,
-        body_bytes: &[u8],
     ) -> Result<(String, BTreeMap<String, String>)> {
         let now = Utc::now();
         let object_path = self.full_object_path(relative_key);
         let (base_url, host, path_prefix) =
             self.endpoint_parts(&self.internal_endpoint, "virtual")?;
         let request_path = format!("{path_prefix}/{}", encode_path(&object_path));
-        let payload_hash = hex::encode(Sha256::digest(body_bytes));
         let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
         let date_stamp = now.format("%Y%m%d").to_string();
 
         let mut headers = BTreeMap::new();
         headers.insert("host".into(), host);
         headers.insert("x-oss-date".into(), amz_date.clone());
-        headers.insert("x-oss-content-sha256".into(), payload_hash.clone());
+        headers.insert("x-oss-content-sha256".into(), UNSIGNED_PAYLOAD.into());
         for (k, v) in extra_headers {
             headers.insert(k.to_ascii_lowercase(), v);
         }
@@ -194,7 +195,7 @@ impl OssV4Signer {
         let canonical_query = canonical_query_string(&query);
         let (canonical_headers, additional_headers) = canonical_headers_for_header_auth(&headers);
         let canonical_request = format!(
-            "{method}\n{canonical_uri}\n{canonical_query}\n{canonical_headers}\n{additional_headers}\n{payload_hash}"
+            "{method}\n{canonical_uri}\n{canonical_query}\n{canonical_headers}\n{additional_headers}\n{UNSIGNED_PAYLOAD}"
         );
         let scope = format!("{date_stamp}/{}/oss/aliyun_v4_request", self.region);
         let string_to_sign = format!(

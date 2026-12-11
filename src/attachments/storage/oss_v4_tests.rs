@@ -81,3 +81,25 @@ fn rfc5987_disposition_preserves_utf8_names() {
     assert!(header.starts_with("attachment; filename=\""));
     assert!(header.contains("filename*=UTF-8''%E8%AE%BE%E8%AE%A1%E6%96%87%E6%A1%A3%202026.pdf"));
 }
+
+#[test]
+fn multipart_init_uses_unsigned_payload_and_requested_encryption() {
+    let signer = OssV4Signer::from_config(&OssConfig {
+        endpoint: "https://oss-cn-shanghai.aliyuncs.com".into(),
+        bucket: "test-attachments".into(),
+        server_side_encryption: "AES256".into(),
+        ..OssConfig::default()
+    })
+    .unwrap();
+    let (url, headers) = signer
+        .sign_server_request(
+            "POST",
+            "tmp/uploads/sample",
+            BTreeMap::from([("uploads".to_owned(), None)]),
+            signer.upload_headers("application/octet-stream"),
+        )
+        .unwrap();
+    assert!(url.ends_with("?uploads"));
+    assert_eq!(headers["x-oss-content-sha256"], "UNSIGNED-PAYLOAD");
+    assert_eq!(headers["x-oss-server-side-encryption"], "AES256");
+}

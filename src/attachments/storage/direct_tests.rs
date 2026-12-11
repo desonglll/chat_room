@@ -19,7 +19,14 @@ async fn direct_store() -> (AttachmentStore, Operator) {
         staging,
         abandoned_upload_age: Duration::from_secs(3600),
         oss: Some(operator.clone()),
-        oss_signer: None,
+        oss_signer: Some(
+            super::super::oss_v4::OssV4Signer::from_config(&crate::config::OssConfig {
+                endpoint: "https://oss-cn-shanghai.aliyuncs.com".into(),
+                bucket: "test-attachments".into(),
+                ..Default::default()
+            })
+            .unwrap(),
+        ),
         http_client: reqwest::Client::new(),
         local_mirror_enabled: true,
         direct_upload_expiry: Some(Duration::from_secs(900)),
@@ -70,4 +77,8 @@ async fn direct_object_with_false_hash_is_deleted() {
         .await
         .is_err());
     assert!(!remote.exists(&object_key(&storage_key)).await.unwrap());
+    assert!(!remote
+        .exists(&object_key(&blob_key(&"0".repeat(64))))
+        .await
+        .unwrap());
 }

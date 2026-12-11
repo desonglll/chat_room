@@ -26,18 +26,19 @@ impl AppState {
         oss_upload_id: Option<&str>,
         parts: &[CompletedUploadPart],
     ) -> Result<StoredMessage> {
+        let _guard = self.content_hash_locks().lock(&content_hash).await;
+        let existing_key = self.healthy_storage_key(&content_hash).await?;
         let direct_key = self
             .attachment_store()
             .commit_direct(upload_id, &content_hash, size_bytes, oss_upload_id, parts)
             .await?;
-        let _guard = self.content_hash_locks().lock(&content_hash).await;
-        let existing_key = self.healthy_storage_key(&content_hash).await?;
         let (storage_key, owns_direct_object) = match existing_key {
             Some(existing) if existing != direct_key => {
                 self.attachment_store().remove(&direct_key).await?;
                 (existing, false)
             }
-            _ => (direct_key, true),
+            Some(existing) => (existing, false),
+            None => (direct_key, true),
         };
         let result = self
             .finalize_attachment_message(

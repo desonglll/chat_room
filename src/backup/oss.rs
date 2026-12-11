@@ -20,6 +20,7 @@ pub fn build_backup_operator(oss: &ResolvedBackupOss) -> Result<Operator> {
         .bucket(&oss.bucket)
         .access_key_id(&oss.access_key_id)
         .access_key_secret(&oss.access_key_secret)
+        .server_side_encryption(&oss.server_side_encryption)
         .root("/");
     Operator::new(builder).context("build Aliyun OSS backup backend")
 }
@@ -44,20 +45,16 @@ pub async fn upload_backup_archive(
             local_archive.display()
         )
     })?;
-    let mut writer_builder = operator
-        .writer_with(object_key)
-        .chunk(BACKUP_OSS_CHUNK_BYTES)
-        .content_type(super::ARCHIVE_CONTENT_TYPE);
-    if !oss.server_side_encryption.is_empty() {
-        writer_builder = writer_builder.user_metadata([(
-            "x-oss-server-side-encryption".to_owned(),
-            oss.server_side_encryption.clone(),
-        )]);
-    }
-    let mut writer = tokio::time::timeout(timeout, writer_builder)
-        .await
-        .context("open OSS backup writer timed out")?
-        .context("open OSS backup writer")?;
+    let mut writer = tokio::time::timeout(
+        timeout,
+        operator
+            .writer_with(object_key)
+            .chunk(BACKUP_OSS_CHUNK_BYTES)
+            .content_type(super::ARCHIVE_CONTENT_TYPE),
+    )
+    .await
+    .context("open OSS backup writer timed out")?
+    .context("open OSS backup writer")?;
 
     let mut buffer = vec![0u8; 256 * 1024];
     loop {

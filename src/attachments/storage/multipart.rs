@@ -46,9 +46,8 @@ impl AttachmentStore {
     ) -> Result<DirectUploadTarget> {
         let mut query = BTreeMap::new();
         query.insert("uploads".into(), None);
-        let mut extra = BTreeMap::new();
-        extra.insert("content-type".into(), mime_type.to_owned());
-        let (url, headers) = signer.sign_server_request("POST", oss_key, query, extra, b"")?;
+        let (url, headers) =
+            signer.sign_server_request("POST", oss_key, query, signer.upload_headers(mime_type))?;
         let mut req = self.http_client.post(&url);
         for (k, v) in &headers {
             if k != "host" {
@@ -127,8 +126,7 @@ impl AttachmentStore {
         query.insert("uploadId".into(), Some(oss_upload_id.to_owned()));
         let mut extra = BTreeMap::new();
         extra.insert("content-type".into(), "application/xml".into());
-        let (url, headers) =
-            signer.sign_server_request("POST", oss_key, query, extra, xml.as_bytes())?;
+        let (url, headers) = signer.sign_server_request("POST", oss_key, query, extra)?;
         let mut req = self.http_client.post(&url).body(xml);
         for (k, v) in &headers {
             if k != "host" {
@@ -152,7 +150,7 @@ impl AttachmentStore {
         let mut query = BTreeMap::new();
         query.insert("uploadId".into(), Some(oss_upload_id.to_owned()));
         let (url, headers) =
-            signer.sign_server_request("DELETE", &oss_key, query, BTreeMap::new(), b"")?;
+            signer.sign_server_request("DELETE", &oss_key, query, BTreeMap::new())?;
         let mut req = self.http_client.delete(&url);
         for (k, v) in &headers {
             if k != "host" {
