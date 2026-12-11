@@ -12,7 +12,7 @@
  */
 .tg-popover {
   position: fixed;
-  z-index: 1000;
+  z-index: 1200;
   box-sizing: border-box;
   max-block-size: calc(100vh - var(--tg-space-8));
   border-radius: var(--tg-radius-panel);

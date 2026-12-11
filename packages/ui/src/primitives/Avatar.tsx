@@ -37,6 +37,17 @@ export interface AvatarProps {
   className?: string | undefined
 }
 
+function isImageSource(value: string | undefined): value is string {
+  if (!value) return false
+  return (
+    value.startsWith('/api/') ||
+    value.startsWith('http://') ||
+    value.startsWith('https://') ||
+    value.startsWith('data:') ||
+    value.startsWith('blob:')
+  )
+}
+
 export function Avatar({
   src,
   label,
@@ -48,11 +59,12 @@ export function Avatar({
   badge,
   className,
 }: AvatarProps) {
-  const [broken, setBroken] = useState(false)
+  const resolvedSrc = src || (isImageSource(initials) ? initials : undefined)
+  const [brokenSrc, setBrokenSrc] = useState<string | undefined>(undefined)
   const named = typeof size === 'string'
   const slot = (colorIndex ?? paletteIndex(label, AVATAR_PALETTE_SLOTS)) % AVATAR_PALETTE_SLOTS
-  const showImage = src !== undefined && src !== '' && !broken
-  const text = initials ?? initialsFrom(label)
+  const showImage = resolvedSrc !== undefined && resolvedSrc !== '' && brokenSrc !== resolvedSrc
+  const text = (initials && !isImageSource(initials) ? initials : undefined) ?? initialsFrom(label)
 
   return (
     <span
@@ -67,7 +79,13 @@ export function Avatar({
       data-tg-online={online ? '' : undefined}
     >
       {showImage ? (
-        <img className="tg-avatar__image" src={src} alt={label} onError={() => setBroken(true)} draggable={false} />
+        <img
+          className="tg-avatar__image"
+          src={resolvedSrc}
+          alt={label}
+          onError={() => setBrokenSrc(resolvedSrc)}
+          draggable={false}
+        />
       ) : (
         <span className="tg-avatar__initials" role="img" aria-label={label}>
           {text}

@@ -79,6 +79,10 @@ export interface ConversationSummary {
   pending_join_requests: number
   preferences: ConversationPreferences
   last_message: ConversationLastMessage | null
+  is_locked?: boolean
+  locked_at?: string | null
+  locked_by?: string | null
+  lock_scope?: 'group' | 'system' | string | null
   last_activity_at: string
   created_at: string
 }
@@ -105,6 +109,8 @@ export interface AccountChatState {
   room_id: string
   unread_count: number
   membership_status: string
+  is_locked?: boolean
+  lock_scope?: string | null
 }
 
 export interface ChatListState {
@@ -131,6 +137,8 @@ export interface ChatListState {
   applyLatestMessage(chatId: string, message: ConversationLastMessage): void
   setLoading(loading: boolean): void
   setError(error: string): void
+  setChatLockState(chatId: string, locked: boolean, lockScope?: string | null, lockedBy?: string | null): void
+  reset(): void
 }
 
 const mapConversation = (
@@ -214,9 +222,25 @@ export const createChatListStore = () =>
             })
             .map((conversation) => {
               const entry = byId.get(conversation.room_id)
-              return entry === undefined || entry.unread_count === conversation.unread_count
-                ? conversation
-                : { ...conversation, unread_count: entry.unread_count }
+              if (entry === undefined) return conversation
+              const lockedChanged = entry.is_locked !== undefined && Boolean(conversation.is_locked) !== entry.is_locked
+              const scopeChanged =
+                entry.lock_scope !== undefined && (conversation.lock_scope ?? null) !== entry.lock_scope
+              if (entry.unread_count === conversation.unread_count && !lockedChanged && !scopeChanged) {
+                return conversation
+              }
+              const nextLocked = entry.is_locked ?? conversation.is_locked ?? false
+              const nextScope = entry.lock_scope !== undefined ? entry.lock_scope : (conversation.lock_scope ?? null)
+              return {
+                ...conversation,
+                unread_count: nextLocked ? 0 : entry.unread_count,
+                is_locked: nextLocked,
+                lock_scope: nextScope,
+                last_message: nextLocked ? null : conversation.last_message,
+                group: conversation.group
+                  ? { ...conversation.group, is_locked: nextLocked, lock_scope: nextScope }
+                  : null,
+              }
             }),
         }
       }),
@@ -234,6 +258,31 @@ export const createChatListStore = () =>
       })),
     setLoading: (loading) => set({ loading }),
     setError: (error) => set({ error }),
+    setChatLockState: (chatId, locked, lockScope = null, lockedBy = null) =>
+      set((state) => ({
+        chats: state.chats.map((chat) =>
+          chat.id === chatId
+            ? { ...chat, is_locked: locked, lock_scope: locked ? lockScope : null, locked_by: locked ? lockedBy : null }
+            : chat,
+        ),
+        conversations: mapConversation(state.conversations, chatId, (conversation) => ({
+          ...conversation,
+          is_locked: locked,
+          lock_scope: locked ? lockScope : null,
+          locked_by: locked ? lockedBy : null,
+          unread_count: locked ? 0 : conversation.unread_count,
+          last_message: locked ? null : conversation.last_message,
+          group: conversation.group
+            ? {
+                ...conversation.group,
+                is_locked: locked,
+                lock_scope: locked ? lockScope : null,
+                locked_by: locked ? lockedBy : null,
+              }
+            : null,
+        })),
+      })),
+    reset: () => set({ chats: [], conversations: [], loading: false, error: '' }),
   }))
 
 export type ChatListStore = ReturnType<typeof createChatListStore>

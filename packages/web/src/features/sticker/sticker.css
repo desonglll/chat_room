@@ -17,7 +17,7 @@
 .tg-sticker-preview {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 1250;
   display: grid;
   place-items: center;
   background: var(--tg-overlay);

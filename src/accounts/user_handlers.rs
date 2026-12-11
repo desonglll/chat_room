@@ -15,7 +15,9 @@ use crate::models::{
 use crate::security::AuthAction;
 use crate::state::SharedState;
 
-pub(crate) use super::credentials::{bearer_token, optional_bearer_token};
+pub(crate) use super::credentials::{
+    avatar_session_cookie_header, bearer_token, optional_avatar_viewer_token, optional_bearer_token,
+};
 use super::{
     auth_limits::require_auth_capacity,
     credentials::{
@@ -69,7 +71,15 @@ pub async fn login(
     state
         .create_session_with_metadata(user, metadata)
         .await
-        .map(|session| Json(session).into_response())
+        .map(|session| {
+            let cookie = avatar_session_cookie_header(session.token);
+            let mut resp = Json(session).into_response();
+            if let Some(value) = cookie {
+                resp.headers_mut()
+                    .append(axum::http::header::SET_COOKIE, value);
+            }
+            resp
+        })
         .map_err(|error| {
             tracing::error!("create login session failed: {}", error);
             StatusCode::INTERNAL_SERVER_ERROR
@@ -88,17 +98,22 @@ pub async fn login(
 pub async fn me(
     State(state): State<SharedState>,
     headers: HeaderMap,
-) -> Result<Json<User>, StatusCode> {
+) -> Result<Response, StatusCode> {
     let token = bearer_token(&headers)?;
-    state
+    let user = state
         .session_user(token)
         .await
         .map_err(|error| {
             tracing::error!("load current session failed: {}", error);
             StatusCode::INTERNAL_SERVER_ERROR
         })?
-        .map(Json)
-        .ok_or(StatusCode::UNAUTHORIZED)
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let mut resp = Json(user).into_response();
+    if let Some(value) = avatar_session_cookie_header(token) {
+        resp.headers_mut()
+            .append(axum::http::header::SET_COOKIE, value);
+    }
+    Ok(resp)
 }
 
 /// Return another account's public profile (for the message/member "view profile" card).
@@ -117,7 +132,7 @@ pub async fn get_user(
     Path(user_id): Path<uuid::Uuid>,
 ) -> Result<Json<User>, StatusCode> {
     let token = bearer_token(&headers)?;
-    state
+    let viewer = state
         .session_user(token)
         .await
         .map_err(|error| {
@@ -125,15 +140,23 @@ pub async fn get_user(
             StatusCode::INTERNAL_SERVER_ERROR
         })?
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    state
+    let mut user = state
         .user_by_id(user_id)
         .await
         .map_err(|error| {
             tracing::error!("load user profile failed: {}", error);
             StatusCode::INTERNAL_SERVER_ERROR
         })?
-        .map(Json)
-        .ok_or(StatusCode::NOT_FOUND)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if user.avatar_emoji.starts_with("/api/")
+        && !state
+            .profile_photo_visible(user.id, Some(viewer.id))
+            .await
+            .unwrap_or(false)
+    {
+        user.avatar_emoji.clear();
+    }
+    Ok(Json(user))
 }
 
 /// Update editable fields on the current account.
@@ -193,6 +216,7 @@ pub async fn update_me(
     let valid_homepage =
         homepage.is_empty() || homepage.starts_with("https://") || homepage.starts_with("http://");
     if display_name.chars().count() > MAX_DISPLAY_NAME_CHARS
+        || display_name.chars().any(char::is_control)
         || signature.chars().count() > MAX_SIGNATURE_CHARS
         || signature.chars().any(char::is_control)
         || homepage.chars().count() > MAX_HOMEPAGE_CHARS

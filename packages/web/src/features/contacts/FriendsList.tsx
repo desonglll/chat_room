@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SocialUser, UserStatusEntry } from '@tg/core'
 import { formatLastSeen } from '@tg/core'
-import { Avatar, ContextMenu, IconButton, Menu, TextField, type MenuItem } from '@tg/ui'
+import { Avatar, Button, ContextMenu, IconButton, Menu, TextField, type MenuItem } from '@tg/ui'
 import { t } from '../../i18n/index'
 import type { ContactRow } from './contactsModel'
 import { contactRows } from './contactsModel'
@@ -84,6 +84,12 @@ function FriendRow({ row, now, actions }: { row: ContactRow; now: number; action
                 maxLength={64}
                 onChange={(event) => setEditing(event.target.value)}
               />
+              <Button type="submit" size="sm" variant="filled">
+                {t('w.invites.saveRemark')}
+              </Button>
+              <Button type="button" size="sm" variant="text" onClick={() => setEditing(null)}>
+                {t('w.invites.cancelRemark')}
+              </Button>
             </form>
           ) : (
             <IconButton

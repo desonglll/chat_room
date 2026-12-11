@@ -51,11 +51,18 @@ export async function loadChatList(deps: ChatListDeps): Promise<void> {
 }
 
 /** Create an open, passwordless chat (Decision: the password UI is M1/M2 surface). */
-export async function createNewChat({ client, token, store }: ChatListDeps, title: string): Promise<Chat> {
+export async function createNewChat(
+  { client, token, store }: ChatListDeps,
+  title: string,
+  extra: { description?: string; avatar_emoji?: string; member_usernames?: string[] } = {},
+): Promise<Chat> {
   const chat = await createChat(client, token, {
     title: title.trim(),
     password: null,
     join_policy: 'open',
+    ...(extra.description ? { description: extra.description } : {}),
+    ...(extra.avatar_emoji ? { avatar_emoji: extra.avatar_emoji } : {}),
+    ...(extra.member_usernames?.length ? { member_usernames: extra.member_usernames } : {}),
   })
   store.getState().upsertChat(chat)
   // The new chat's sidebar row (preferences, preview) only exists server-side.

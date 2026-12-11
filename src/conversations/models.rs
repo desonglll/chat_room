@@ -103,6 +103,14 @@ pub struct ConversationSummary {
     pub pending_join_requests: i64,
     pub preferences: ConversationPreferences,
     pub last_message: Option<MessagePreview>,
+    #[serde(default)]
+    pub is_locked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked_by: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_scope: Option<String>,
     pub last_activity_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
 }

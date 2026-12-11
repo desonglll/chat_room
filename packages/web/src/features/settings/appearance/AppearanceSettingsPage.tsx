@@ -257,6 +257,16 @@ export function AppearanceSettingsPage() {
         </div>
       </section>
 
+      <section className="tg-appearance__card" aria-label={t('w.ux.sendShortcutTitle')}>
+        <h3 className="tg-appearance__title">{t('w.ux.sendShortcutTitle')}</h3>
+        <Toggle
+          label={t('w.ux.sendEnter')}
+          description={settings.sendShortcut === 'enter' ? t('w.ux.sendEnter') : t('w.ux.sendCtrlEnter')}
+          checked={settings.sendShortcut === 'enter'}
+          onCheckedChange={(checked) => save({ sendShortcut: checked ? 'enter' : 'shift-enter' })}
+        />
+      </section>
+
       <section className="tg-appearance__card" aria-label={t('w.settings.76e1a9')}>
         <h3 className="tg-appearance__title">{t('w.settings.76e1a9')}</h3>
         <TextField

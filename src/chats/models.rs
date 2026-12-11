@@ -82,6 +82,18 @@ pub struct Chat {
     #[serde(default)]
     #[sqlx(default)]
     pub unread_count: i64,
+    #[serde(default)]
+    #[sqlx(default)]
+    pub is_locked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[sqlx(default)]
+    pub locked_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[sqlx(default)]
+    pub locked_by: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[sqlx(default)]
+    pub lock_scope: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -113,6 +125,10 @@ impl Default for Chat {
             membership_status: None,
             membership_role: None,
             unread_count: 0,
+            is_locked: false,
+            locked_at: None,
+            locked_by: None,
+            lock_scope: None,
             created_at: DateTime::UNIX_EPOCH,
         }
     }
@@ -163,6 +179,9 @@ pub struct CreateChatRequest {
     /// TG-202: a channel's author signatures; ignored for a group.
     #[serde(default)]
     pub signatures_enabled: Option<bool>,
+    /// Optional initial member usernames to add immediately on group creation.
+    #[serde(default)]
+    pub member_usernames: Vec<String>,
 }
 
 /// Payload for PATCH /api/chats/{id}. Missing fields remain unchanged.
@@ -199,6 +218,22 @@ pub struct JoinChatRequest {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct InviteMemberRequest {
     pub username: String,
+    /// When true, activates the member directly into the group (subject to `group_invites`
+    /// privacy and ban checks) instead of leaving them in `invited` status.
+    #[serde(default)]
+    pub direct: bool,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
+pub struct PendingGroupInvitation {
+    pub room_id: Uuid,
+    pub chat_title: String,
+    pub chat_avatar: String,
+    pub chat_type: String,
+    pub invited_by_id: Option<Uuid>,
+    pub invited_by_username: Option<String>,
+    pub invited_by_display_name: Option<String>,
+    pub requested_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

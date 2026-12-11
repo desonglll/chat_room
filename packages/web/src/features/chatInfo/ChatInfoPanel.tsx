@@ -11,6 +11,7 @@ import { useStore } from 'zustand/react'
 import { canReadAuditLog, countMembers, PANEL_HEADING, withKnownMembers } from './chatInfoModel'
 import { CloseIcon, SearchIcon } from './icons'
 import { ChatAdminEntry } from '../chatAdmin/ChatAdminEntry'
+import { GroupLockButton } from '../chat/GroupLockScreen'
 import { ChatActions } from '../chatLifecycle'
 import { AuditLogEntry } from '../chatTasks/AuditLogEntry'
 import { TasksSection } from '../chatTasks/TasksSection'
@@ -53,6 +54,11 @@ export function ChatInfoPanel({
   const listedMembers = useStore(info.pagers.members, (state) => (state.done ? state.items.length : 0))
   const chat = useStore(chatListStore, (state) => state.chats.find((candidate) => candidate.id === chatId))
   const header = withKnownMembers(info.header, Math.max(knownMembers, listedMembers))
+  const isLocked = Boolean(chat?.is_locked)
+  const canEmergencyLock =
+    !isLocked &&
+    header?.variant !== 'private' &&
+    (chat?.membership_role === 'owner' || chat?.membership_role === 'admin')
 
   return (
     <aside
@@ -79,31 +85,40 @@ export function ChatInfoPanel({
         {header ? (
           <>
             <InfoIdentity header={header} onlineCount={onlineCount} />
-            <InfoDetails
-              header={header}
-              notificationsOn={info.notificationsOn}
-              notificationsBusy={info.notificationsBusy}
-              onNotificationsChange={info.setNotifications}
-              chatId={chatId}
-            />
-            {/* TG-1203: channels too; the audit log only for holders of members.review — the
-                server answers anyone else 403. */}
-            {header.variant !== 'private' ? (
-              <ChatAdminEntry
-                chatId={chatId}
-                managerExtra={(view) => (canReadAuditLog(view) ? <AuditLogEntry chatId={chatId} /> : null)}
-              />
+            {!isLocked ? (
+              <>
+                <InfoDetails
+                  header={header}
+                  notificationsOn={info.notificationsOn}
+                  notificationsBusy={info.notificationsBusy}
+                  onNotificationsChange={info.setNotifications}
+                  chatId={chatId}
+                />
+                {canEmergencyLock ? (
+                  <div style={{ padding: '0 16px 12px' }}>
+                    <GroupLockButton chatId={chatId} variant="button" />
+                  </div>
+                ) : null}
+                {/* TG-1203: channels too; the audit log only for holders of members.review — the
+                    server answers anyone else 403. */}
+                {header.variant !== 'private' ? (
+                  <ChatAdminEntry
+                    chatId={chatId}
+                    managerExtra={(view) => (canReadAuditLog(view) ? <AuditLogEntry chatId={chatId} /> : null)}
+                  />
+                ) : null}
+                <SharedSection
+                  chatId={chatId}
+                  pagers={info.pagers}
+                  showMembers={header.variant === 'group'}
+                  scrollerRef={scrollerRef}
+                />
+                {/* TG-706: the chat's tasks, and its audit log for managers. */}
+                {header.variant === 'group' && chat?.chat_type !== 'channel' ? <TasksSection chatId={chatId} /> : null}
+                {/* TG-701: edit, invite, leave, delete. */}
+                {chat ? <ChatActions chat={chat} /> : null}
+              </>
             ) : null}
-            <SharedSection
-              chatId={chatId}
-              pagers={info.pagers}
-              showMembers={header.variant === 'group'}
-              scrollerRef={scrollerRef}
-            />
-            {/* TG-706: the chat's tasks, and its audit log for managers. */}
-            {header.variant === 'group' && chat?.chat_type !== 'channel' ? <TasksSection chatId={chatId} /> : null}
-            {/* TG-701: edit, invite, leave, delete. */}
-            {chat ? <ChatActions chat={chat} /> : null}
           </>
         ) : null}
       </ScrollArea>

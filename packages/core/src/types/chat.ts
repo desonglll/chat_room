@@ -44,7 +44,32 @@ export interface Chat {
   membership_status?: MembershipStatus
   membership_role?: MembershipRole
   unread_count: number
+  is_locked?: boolean
+  locked_at?: string | null
+  locked_by?: string | null
+  lock_scope?: 'group' | 'system' | string | null
   created_at: string
+}
+
+export interface GroupLockStatus {
+  room_id: string
+  locked: boolean
+  locked_at: string | null
+  locked_by: string | null
+  lock_scope: 'group' | 'system' | string | null
+  can_lock: boolean
+  can_unlock: boolean
+}
+
+export interface PendingGroupInvitation {
+  room_id: string
+  chat_title: string
+  chat_avatar: string
+  chat_type: string
+  invited_by_id: string | null
+  invited_by_username: string | null
+  invited_by_display_name: string | null
+  requested_at: string
 }
 
 /** One member row as WS `presence` / `auth_ok` carry it (TG-007 left it unchanged). */
@@ -76,6 +101,8 @@ export interface CreateChatRequest {
   chat_type?: 'group' | 'channel'
   /** TG-202: a channel's author signatures; ignored for a group. */
   signatures_enabled?: boolean
+  /** Optional initial member usernames to add immediately on group creation. */
+  member_usernames?: string[]
 }
 
 export interface UpdateChatRequest {

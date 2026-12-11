@@ -12,4 +12,5 @@ pub mod registration;
 pub mod sessions;
 pub mod two_factor;
 pub mod user_handlers;
+pub mod username;
 pub mod users;

@@ -81,6 +81,12 @@ pub(crate) async fn deliver(
     state: &AppState,
     row: ScheduledRow,
 ) -> Result<Option<StoredMessage>, sqlx::Error> {
+    if crate::admin_system_lock::chat_lock_reason(state, row.room_id)
+        .await?
+        .is_some()
+    {
+        return Ok(None);
+    }
     let Some(sender) = state.user_by_id(row.sender_id).await? else {
         return Ok(None);
     };

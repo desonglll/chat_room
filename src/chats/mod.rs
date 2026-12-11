@@ -27,6 +27,7 @@ pub mod handlers;
 pub mod invite_links;
 pub(crate) mod lifecycle;
 pub mod lifecycle_handlers;
+pub mod lock_handlers;
 pub mod member_page;
 pub mod membership_handlers;
 pub mod membership_mutations;

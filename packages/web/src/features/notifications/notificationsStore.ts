@@ -6,6 +6,7 @@ import { createStore } from 'zustand/vanilla'
 import type { UserStatusEntry } from '@tg/core'
 import { authStore, createNotificationsApi, selectToken } from '@tg/core'
 import { apiClient } from '../../app/client'
+import { registerSignOutCleanup } from '../../app/session'
 
 export const notificationsApi = createNotificationsApi(apiClient, () => selectToken(authStore.getState()) || null)
 
@@ -22,6 +23,10 @@ export const notificationsStore = createStore<{
   socialRevision: 0,
   friendStatuses: null,
 }))
+
+registerSignOutCleanup(() =>
+  notificationsStore.setState({ unread: 0, incomingRequests: 0, socialRevision: 0, friendStatuses: null }),
+)
 
 /** Feed one account-socket frame the chat list does not handle itself. */
 export function applyAccountSignal(frame: { type: string } & Record<string, unknown>): void {

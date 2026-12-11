@@ -17,7 +17,9 @@ import { Outlet, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { authStore, selectToken, uiStore } from '@tg/core'
 import { useStore } from 'zustand/react'
 import { ChatOverlays } from '../chat/ChatOverlays'
+import { inChatSearchStore } from '../chat/inChatSearchStore'
 import { ChatListPane } from '../chatList/ChatListPane'
+import { ToastViewport } from '../../app/ToastViewport'
 import { useChatListSync } from '../chatList/useChatListSync'
 import { SettingsHost } from '../settings/shell'
 import { settingsNavigation } from '../settings/shell/settingsNavigation'
@@ -58,9 +60,9 @@ export function WorkspaceShell() {
       style={style}
       data-info-open={infoOpen || undefined}
       data-sidebar-collapsed={collapsed || undefined}
-      data-mobile-view={chatOpen ? 'chat' : 'list'}
+      data-mobile-view={chatOpen && !settingsOpen ? 'chat' : 'list'}
     >
-      <div className="tg-shell__sidebar" inert={mobile && chatOpen}>
+      <div className="tg-shell__sidebar" inert={mobile && chatOpen && !settingsOpen}>
         <ChatListPane
           collapsed={collapsed}
           inert={settingsOpen}
@@ -69,16 +71,22 @@ export function WorkspaceShell() {
         {mobile ? null : <SidebarResizer layout={layout} onPreview={preview} onCommit={commit} />}
         <SettingsHost />
       </div>
-      <section className="tg-shell__main" inert={mobile && !chatOpen}>
+      <section className="tg-shell__main" inert={mobile && (!chatOpen || settingsOpen)}>
         {/* TG-507: the chat's (or the global) wallpaper, on its own layer behind the chat. */}
         <ChatWallpaper chatId={chatMatch?.params.chatId ?? ''} />
         <Outlet />
       </section>
-      <InfoPane />
+      <InfoPane
+        onSearchInChat={(targetChatId) => {
+          inChatSearchStore.getState().open(targetChatId)
+          uiStore.getState().closePanel()
+        }}
+      />
       <ChatOverlays />
       <StickerOverlays />
       {/* TG-601: «有新版本» when a new service worker is waiting. */}
       <UpdateBanner />
+      <ToastViewport />
     </div>
   )
 }

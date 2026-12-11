@@ -20,8 +20,12 @@ export async function saveProfile(chatId: string, request: UpdateChatRequest): P
   return chat
 }
 
-export async function invite(chatId: string, username: string): Promise<void> {
-  await inviteChatMember(apiClient, chatId, token(), username.trim().replace(/^@/, ''))
+export async function invite(
+  chatId: string,
+  username: string,
+  direct = true,
+): Promise<import('@tg/core').ChatMembership> {
+  return inviteChatMember(apiClient, chatId, token(), username.trim().replace(/^@/, ''), direct)
 }
 
 export async function leave(chatId: string): Promise<void> {

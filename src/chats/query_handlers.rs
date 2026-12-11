@@ -80,8 +80,10 @@ pub async fn discover_chats(
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
     let mut chats = state.list_chats(query.title.as_deref()).await;
-    // A private chat is never discoverable: nobody but its two participants may join it.
-    chats.retain(|chat| chat.chat_type != ChatType::Private && !chat.has_password);
+    // A private chat or locked chat is never discoverable.
+    chats.retain(|chat| {
+        chat.chat_type != ChatType::Private && !chat.has_password && !chat.is_locked
+    });
     if let Some(search) = query.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
         let needle = search.trim_start_matches('@').to_lowercase();
         chats.retain(|chat| {

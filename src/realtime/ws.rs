@@ -259,7 +259,7 @@ async fn handle_socket(socket: WebSocket, room_id: Uuid, state: SharedState) {
             .await;
     }
 
-    let forwarder = spawn_chat_forwarder(
+    let mut forwarder = spawn_chat_forwarder(
         state.clone(),
         room_id,
         user.id,
@@ -269,22 +269,25 @@ async fn handle_socket(socket: WebSocket, room_id: Uuid, state: SharedState) {
         cursors,
     );
 
-    while let Some(frame) = stream.next().await {
+    loop {
+        let frame = tokio::select! {
+            _ = &mut forwarder => break,
+            next = stream.next() => match next { Some(frame) => frame, None => break },
+        };
         let text = match frame {
             Ok(Message::Text(text)) => text.to_string(),
             Ok(Message::Close(_)) | Err(_) => break,
             _ => continue,
         };
-
-        let message: ChatMessage = match serde_json::from_str(&text) {
-            Ok(message) => message,
-            Err(_) => continue,
+        let Ok(message) = serde_json::from_str::<ChatMessage>(&text) else {
+            continue;
         };
-
-        handle_client_message(&state, room_id, &user, message).await;
+        let live = super::system_lock::live_user(&state, &user).await;
+        handle_client_message(&state, room_id, &live, message).await;
     }
 
     forwarder.abort();
+    let live_username = super::system_lock::live_user(&state, &user).await.username;
     let (members, last_connection) = state.member_disconnected(room_id, user.id).await;
     let last_seen = touch_last_seen(&state, user.id).await;
     if last_connection && !quiet {
@@ -295,7 +298,7 @@ async fn handle_socket(socket: WebSocket, room_id: Uuid, state: SharedState) {
                     content: String::new(),
                     action: TypingAction::Cancel,
                     user_id: Some(user.id),
-                    username: Some(username.clone()),
+                    username: Some(live_username),
                 },
             )
             .await;

@@ -29,7 +29,10 @@ pub(crate) fn valid_chat_avatar(value: &str) -> bool {
 }
 
 pub(crate) fn valid_chat_description(value: &str) -> bool {
-    value.chars().count() <= MAX_CHAT_DESCRIPTION_CHARS && !value.chars().any(char::is_control)
+    value.chars().count() <= MAX_CHAT_DESCRIPTION_CHARS
+        && !value
+            .chars()
+            .any(|ch| ch.is_control() && ch != '\n' && ch != '\r')
 }
 
 pub(crate) fn hash_password(password: &str) -> String {
@@ -143,11 +146,40 @@ pub async fn create_chat(
         membership_status: Some("active".into()),
         membership_role: Some("owner".into()),
         unread_count: 0,
+        is_locked: false,
+        locked_at: None,
+        locked_by: None,
+        lock_scope: None,
         created_at: Utc::now(),
     };
 
     match state.create_chat_with_owner(chat.clone(), creator.id).await {
-        Ok(()) => Ok((StatusCode::CREATED, Json(chat).into_response())),
+        Ok(()) => {
+            if !req.member_usernames.is_empty() {
+                for raw in req.member_usernames.iter().take(50) {
+                    let uname = raw.trim().trim_start_matches('@');
+                    if uname.is_empty() || uname.eq_ignore_ascii_case(&creator.username) {
+                        continue;
+                    }
+                    if !state
+                        .group_invite_allowed(creator.id, uname)
+                        .await
+                        .unwrap_or(false)
+                    {
+                        continue;
+                    }
+                    if let Ok(Some(invited)) = state.invite_chat_member(id, creator.id, uname).await
+                    {
+                        if invited.status != "active" {
+                            let _ = state.activate_chat_member(id, invited.user_id).await;
+                        }
+                    }
+                }
+                let _ = state.settle_membership_change(id).await;
+            }
+            let updated = state.chat(id).await.unwrap_or(chat);
+            Ok((StatusCode::CREATED, Json(updated).into_response()))
+        }
         Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
             Err(StatusCode::CONFLICT)
         }

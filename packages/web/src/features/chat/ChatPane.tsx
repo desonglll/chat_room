@@ -4,7 +4,7 @@
  * action bound, and TG-104's composer — or the selection bar while messages are selected.
  * `?message=<id>` deep-links into history through the list's jump-to-message.
  */
-import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import {
   authStore,
@@ -23,7 +23,10 @@ import type { ServerFrame } from '@tg/core'
 import { useStore } from 'zustand/react'
 import { apiClient } from '../../app/client'
 import { copyText } from '../../app/platform'
-import { ChannelFooter, useChannelPublisher } from '../channel'
+import { showToast } from '../../app/toast'
+import { t } from '../../i18n/index'
+import { ChannelFooter } from '../channel/ChannelFooter'
+import { useChannelPublisher } from '../channel/useChannelAccess'
 import { chatAdminApi } from '../chatAdmin/chatAdminApi'
 import { Composer } from '../composer'
 import { openMediaViewer } from '../mediaViewer'
@@ -32,6 +35,10 @@ import type { MessageListApi } from '../messageList/messageListController'
 import type { ChatSessionTopicMode } from './chatSession'
 import { requestDelete, requestForward, requestReplyElsewhere } from './chatDialogStore'
 import { ChatHeader } from './ChatHeader'
+import { inChatSearchStore } from './inChatSearchStore'
+
+const GroupLockScreen = lazy(() => import('./GroupLockScreen').then((m) => ({ default: m.GroupLockScreen })))
+const InChatSearchBar = lazy(() => import('./InChatSearchBar').then((m) => ({ default: m.InChatSearchBar })))
 import type { ChatRenderOptions } from './ChatMessage'
 import { createChatRenderer } from './ChatMessage'
 import { canDeleteAll } from './messageActions'
@@ -62,10 +69,10 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
   const { chatId = '' } = useParams()
   const [searchParams] = useSearchParams()
   const chat = useStore(chatListStore, selectChatById(chatId))
-  const direct = useStore(
-    chatListStore,
-    (state) => state.conversations.find((row) => row.room_id === chatId)?.kind === 'direct',
-  )
+  const row = useStore(chatListStore, (state) => state.conversations.find((entry) => entry.room_id === chatId))
+  const direct = row?.kind === 'direct'
+  const isLocked = Boolean(chat?.is_locked || row?.is_locked)
+  const searchOpen = useStore(inChatSearchStore, (state) => state.openChatId === chatId)
   const presence = useStore(presenceStore, selectPresence(chatId))
   const currentUserId = useStore(authStore, (state) => state.session?.user.id ?? '')
   const slowMode = useSlowMode(chatId, currentUserId)
@@ -80,12 +87,19 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
     return () => uiStore.getState().setActiveChat('')
   }, [chatId])
 
+  useEffect(() => {
+    if (!isLocked) return
+    messageStore.getState().clearChat(chatId)
+    if (uiStore.getState().activePanel === 'chatInfo') uiStore.getState().closePanel()
+  }, [isLocked, chatId])
+
   const chatType = chat?.chat_type
   const groupIdentity = chatType === 'group' || chatType === 'supergroup'
   const role = chat?.membership_role
   // Server rule (`require_pin_permission`): any member of a private chat, else `message.pin`
   // (owner/admin). A private chat has no `/api/chats` descriptor, hence the sidebar kind.
   const canPin = direct || chatType === 'private' || role === 'owner' || role === 'admin'
+  const canDeleteAny = !direct && (role === 'owner' || role === 'admin')
   // Primitive selections: the pane re-renders when the read tick or the delete permission
   // changes, not on every message frame (the list subscribes to the timeline itself).
   const peerReadAt = useStore(messageStore, (state) => peerReadThrough(selectTimeline(chatId)(state), currentUserId))
@@ -94,7 +108,8 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
   const selectionMode = selected.size > 0
   const selectionDeletable = useStore(
     messageStore,
-    (state) => selectionMode && canDeleteAll(selectTimeline(chatId)(state).messages, selected, currentUserId),
+    (state) =>
+      selectionMode && canDeleteAll(selectTimeline(chatId)(state).messages, selected, currentUserId, canDeleteAny),
   )
 
   const pins = useStore(pinnedStore, selectPins(chatId))
@@ -104,6 +119,7 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
       chatId,
       viewerId: currentUserId,
       canPin,
+      canDeleteAny,
       sendFrame,
       dispatchMode: (target, event) => composerStore.getState().dispatchMode(target, event),
       toggleSelected,
@@ -112,14 +128,24 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
       requestForward: (ids) => requestForward(chatId, ids),
       pin: (messageId) =>
         void pinMessage(apiClient, selectToken(authStore.getState()), chatId, messageId)
-          .then(() => refreshPins(chatId))
-          .catch(() => {}),
+          .then(() => {
+            void refreshPins(chatId)
+            showToast(t('w.ux.pinnedToast'), 'success')
+          })
+          .catch(() => showToast(t('w.ux.actionFailed'), 'error')),
       pinnedIds,
       unpin: (messageId) =>
         void unpinMessage(apiClient, selectToken(authStore.getState()), chatId, messageId)
-          .then(() => refreshPins(chatId))
-          .catch(() => {}),
-      copy: (text) => void copyText(text),
+          .then(() => {
+            void refreshPins(chatId)
+            showToast(t('w.ux.unpinnedToast'), 'info')
+          })
+          .catch(() => showToast(t('w.ux.actionFailed'), 'error')),
+      copy: (text) =>
+        void copyText(text).then(
+          () => showToast(t('w.ux.copied'), 'success'),
+          () => showToast(t('w.ux.actionFailed'), 'error'),
+        ),
       quote: (messageId, content) => {
         // TG-409: the selection must be a slice of this message; a JS string index is the
         // UTF-16 offset the server expects. Without one this is a plain reply.
@@ -150,9 +176,25 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
     return ordered.length === selected.size ? ordered : [...selected]
   }, [chatId, selected])
 
+  if (isLocked) {
+    return (
+      <div className="tg-chat">
+        {topic ? topic.header : <ChatHeader chatId={chatId} connection={connection} />}
+        <Suspense fallback={null}>
+          <GroupLockScreen chatId={chatId} chat={chat} row={row} />
+        </Suspense>
+      </div>
+    )
+  }
+
   return (
     <div className="tg-chat">
       {topic ? topic.header : <ChatHeader chatId={chatId} connection={connection} />}
+      {searchOpen ? (
+        <Suspense fallback={null}>
+          <InChatSearchBar chatId={chatId} />
+        </Suspense>
+      ) : null}
       {/* TG-901: the pinned-message bar (not inside a forum topic, which has its own header). */}
       {topic ? null : <PinnedBar chatId={chatId} canUnpin={canPin} />}
       <MessageList

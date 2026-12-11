@@ -1,6 +1,6 @@
 /** TG-511: profile photo history and the add-by-QR lookup, on top of the existing APIs. */
 import type { User } from '@tg/core'
-import { ApiError, authStore, QueryParams, selectToken } from '@tg/core'
+import { ApiError, authStore, lookupUserByUsername, selectToken } from '@tg/core'
 import { apiClient } from '../../app/client'
 
 export interface AvatarHistoryEntry {
@@ -30,13 +30,16 @@ export const profileApi = {
     apiClient.json<User>('PUT', `/api/users/me/avatars/${encodeURIComponent(avatarId)}/main`, auth()),
   remove: (avatarId: string) =>
     apiClient.json<User>('DELETE', `/api/users/me/avatars/${encodeURIComponent(avatarId)}`, auth()),
-  /** Exact username lookup through the user search (the QR carries the username). */
+  /** Exact username lookup (`GET /api/users/by-username/:username`, works for 1-char & self). */
   findByUsername: async (username: string): Promise<FoundUser | null> => {
-    const found = await apiClient.json<FoundUser[]>('GET', '/api/users/search', {
-      ...auth(),
-      query: new QueryParams({ q: username, limit: '10' }),
-    })
-    return found.find((user) => user.username.toLowerCase() === username.toLowerCase()) ?? null
+    const token = selectToken(authStore.getState())
+    if (!token) return null
+    try {
+      return await lookupUserByUsername(apiClient, token, username)
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 400)) return null
+      throw error
+    }
   },
   /**
    * TG-1204: set a new profile photo (`POST /api/users/me/avatar`, multipart `file`). The server
@@ -57,8 +60,15 @@ export const profileApi = {
     if (!response.ok) throw new ApiError(response.status, path, response.statusText)
     return (await response.json()) as User
   },
-  addFriend: (userId: string) =>
-    apiClient.json('POST', '/api/friend-requests', { ...auth(), body: { user_id: userId } }),
+  addFriend: async (userId: string): Promise<void> => {
+    await apiClient.request('POST', '/api/friend-requests', { ...auth(), body: { user_id: userId } })
+  },
+  acceptFriend: async (userId: string): Promise<void> => {
+    await apiClient.request('PATCH', `/api/friend-requests/${encodeURIComponent(userId)}`, {
+      ...auth(),
+      body: { action: 'accept' },
+    })
+  },
 }
 
 /** What the QR encodes: an absolute link to this app's add-contact page. */

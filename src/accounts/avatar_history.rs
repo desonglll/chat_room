@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::models::User;
 use crate::state::{with_pool, AppState, SharedState};
-use crate::user_handlers::{bearer_token, optional_bearer_token};
+use crate::user_handlers::bearer_token;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AvatarHistoryEntry {
@@ -134,7 +134,7 @@ impl AppState {
 }
 
 async fn viewer(state: &SharedState, headers: &HeaderMap) -> Result<Option<Uuid>, StatusCode> {
-    match optional_bearer_token(headers) {
+    match crate::user_handlers::optional_avatar_viewer_token(headers) {
         Some(token) => Ok(state
             .session_user(token)
             .await

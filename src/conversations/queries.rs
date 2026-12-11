@@ -40,6 +40,9 @@ struct ConversationRow {
     notification_level: String,
     muted_until: Option<DateTime<Utc>>,
     preferences_updated_at: DateTime<Utc>,
+    locked_at: Option<DateTime<Utc>>,
+    locked_by: Option<Uuid>,
+    lock_scope: Option<String>,
     created_at: DateTime<Utc>,
     last_activity_at: DateTime<Utc>,
     peer_id: Option<Uuid>,
@@ -63,8 +66,16 @@ fn preview_content(value: &str) -> String {
 
 impl ConversationRow {
     fn into_summary(self) -> ConversationSummary {
+        let is_locked = self.locked_at.is_some();
+        let unread_count = if is_locked { 0 } else { self.unread_count };
+        let pending_join_requests = if is_locked {
+            0
+        } else {
+            self.pending_join_requests
+        };
         let last_activity_at = self
             .pending_join_requested_at
+            .filter(|_| !is_locked)
             .map_or(self.last_activity_at, |requested_at| {
                 requested_at.max(self.last_activity_at)
             });
@@ -85,7 +96,11 @@ impl ConversationRow {
             member_count: self.member_count,
             membership_status: Some(self.membership_status),
             membership_role: Some(self.membership_role),
-            unread_count: self.unread_count,
+            unread_count,
+            is_locked,
+            locked_at: self.locked_at,
+            locked_by: self.locked_by,
+            lock_scope: self.lock_scope.clone(),
             created_at: self.created_at,
             ..Chat::default()
         });
@@ -95,16 +110,21 @@ impl ConversationRow {
             avatar_emoji: self.peer_avatar.unwrap_or_default(),
             display_name: self.peer_display_name.unwrap_or_default(),
         });
-        let last_message = self.last_message_id.map(|message_id| MessagePreview {
-            message_id,
-            sender_id: self.last_sender_id,
-            sender: self.last_sender.unwrap_or_default(),
-            content: preview_content(&self.last_content.unwrap_or_default()),
-            attachment_file_name: self.last_attachment_file_name,
-            media_kind: preview_media_kind(&self.last_media).map(str::to_string),
-            recalled: self.last_recalled_at.is_some(),
-            created_at: self.last_created_at.unwrap_or(self.created_at),
-        });
+        // Redact last_message for locked chats so no secret content leaks in the sidebar.
+        let last_message =
+            (!is_locked)
+                .then_some(self.last_message_id)
+                .flatten()
+                .map(|message_id| MessagePreview {
+                    message_id,
+                    sender_id: self.last_sender_id,
+                    sender: self.last_sender.unwrap_or_default(),
+                    content: preview_content(&self.last_content.unwrap_or_default()),
+                    attachment_file_name: self.last_attachment_file_name,
+                    media_kind: preview_media_kind(&self.last_media).map(str::to_string),
+                    recalled: self.last_recalled_at.is_some(),
+                    created_at: self.last_created_at.unwrap_or(self.created_at),
+                });
         ConversationSummary {
             room_id: self.room_id,
             chat_type: self.chat_type,
@@ -115,8 +135,8 @@ impl ConversationRow {
             description: self.display_description,
             group,
             peer,
-            unread_count: self.unread_count,
-            pending_join_requests: self.pending_join_requests,
+            unread_count,
+            pending_join_requests,
             preferences: ConversationPreferences {
                 room_id: self.room_id,
                 is_pinned: self.is_pinned,
@@ -126,6 +146,10 @@ impl ConversationRow {
                 updated_at: self.preferences_updated_at,
             },
             last_message,
+            is_locked,
+            locked_at: self.locked_at,
+            locked_by: self.locked_by,
+            lock_scope: self.lock_scope,
             last_activity_at,
             created_at: self.created_at,
         }
@@ -173,7 +197,8 @@ impl AppState {
                    END AS pending_join_requested_at, \
                  memberships.is_pinned, memberships.is_archived, \
                  memberships.notification_level, memberships.muted_until, \
-                 memberships.preferences_updated_at, chats.created_at, \
+                 memberships.preferences_updated_at, \
+                 chats.locked_at, chats.locked_by, chats.lock_scope, chats.created_at, \
                  COALESCE(last_message.created_at, chats.created_at) AS last_activity_at, \
                  peer.id AS peer_id, peer.username AS peer_username, \
                  peer.avatar_emoji AS peer_avatar, peer.display_name AS peer_display_name, \

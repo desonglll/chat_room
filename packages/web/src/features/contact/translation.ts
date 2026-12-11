@@ -3,6 +3,7 @@
  * otherwise the entry is hidden, never an error. The translation is shown to the viewer who
  * asked and is not written back over the message (a projection, CONTEXT.md).
  */
+import { authStore, settingsStore } from '@tg/core'
 import { createStore } from 'zustand/vanilla'
 import { contactsApi } from './contactsApi'
 import { t } from '../../i18n/index'
@@ -23,18 +24,25 @@ export const translationStore = createStore<TranslationState>()(() => ({
   error: '',
 }))
 
-let checked = false
+let checkedToken = ''
 
-/** Ask the server once whether translation exists; the menu entry appears only after `true`. */
+/** Check once per authenticated token whether translation exists; retries after login/hydration. */
 export function checkTranslationAvailability(api = contactsApi): void {
-  if (checked) return
-  checked = true
+  const token = authStore.getState().session?.token ?? ''
+  if (!token || checkedToken === token) return
+  checkedToken = token
   void api.translationAvailable().then((available) => translationStore.setState({ available }))
 }
 
-/** The viewer's language as a model-friendly name. */
+export function resetTranslationState(): void {
+  checkedToken = ''
+  translationStore.setState({ available: false, open: null, text: '', loading: false, error: '' })
+}
+
+/** The viewer's language as a model-friendly name (honours in-app language setting). */
 export function viewerLanguage(): string {
-  const language = (globalThis.navigator?.language ?? 'zh-CN').toLowerCase()
+  const pref = settingsStore.getState().language
+  const language = (pref || globalThis.navigator?.language || 'zh-CN').toLowerCase()
   if (language.startsWith('zh')) return t('w.contact.936591')
   if (language.startsWith('ja')) return t('w.contact.c12140')
   return 'English'

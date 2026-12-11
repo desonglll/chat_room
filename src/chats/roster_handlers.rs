@@ -76,6 +76,7 @@ pub async fn get_permissions(
     headers: HeaderMap,
 ) -> Result<Json<ChatPermissionsView>, StatusCode> {
     reject_private_chat(&state, room_id).await?;
+    crate::admin_system_lock::require_chat_unlocked(&state, room_id).await?;
     let user = session_user(&state, &headers).await?;
     require_reader(&state, room_id, user.id).await?;
     state
@@ -105,6 +106,7 @@ pub async fn put_default_permissions(
     Json(request): Json<DefaultPermissionsWrite>,
 ) -> Result<Json<ChatPermissionsView>, StatusCode> {
     reject_private_chat(&state, room_id).await?;
+    crate::admin_system_lock::require_chat_unlocked(&state, room_id).await?;
     let user = session_user(&state, &headers).await?;
     require_permission(&state, room_id, user.id, "members.ban").await?;
     let enabled = validate_keys(&request.permissions, MEMBER_TOGGLEABLE)
@@ -168,6 +170,7 @@ pub async fn list_member_page(
     headers: HeaderMap,
 ) -> Result<Json<ChatMemberPage>, StatusCode> {
     reject_private_chat(&state, room_id).await?;
+    crate::admin_system_lock::require_chat_unlocked(&state, room_id).await?;
     let user = session_user(&state, &headers).await?;
     require_reader(&state, room_id, user.id).await?;
     // Telegram hides a channel's subscriber list from subscribers.
@@ -210,6 +213,7 @@ pub async fn get_member(
     headers: HeaderMap,
 ) -> Result<Json<ChatMemberEntry>, StatusCode> {
     reject_private_chat(&state, room_id).await?;
+    crate::admin_system_lock::require_chat_unlocked(&state, room_id).await?;
     let user = session_user(&state, &headers).await?;
     require_reader(&state, room_id, user.id).await?;
     member_entry(&state, room_id, target_id, user.id)

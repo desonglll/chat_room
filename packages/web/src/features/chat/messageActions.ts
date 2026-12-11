@@ -19,6 +19,7 @@ export interface MessageActionDeps {
   chatId: string
   viewerId: string
   canPin: boolean
+  canDeleteAny?: boolean
   sendFrame(frame: ClientFrame): boolean
   dispatchMode(chatId: string, event: ComposerModeEvent): unknown
   toggleSelected(messageId: string): void
@@ -59,7 +60,7 @@ export function bindMessageActions(message: DisplayMessage, deps: MessageActionD
       own && server && text.trim() !== '' && !message.poll
         ? () => deps.dispatchMode(deps.chatId, { type: 'edit', messageId: id, text })
         : undefined,
-    onDelete: own && server ? () => deps.requestDelete(ids) : undefined,
+    onDelete: (own || deps.canDeleteAny) && server ? () => deps.requestDelete(ids) : undefined,
     onForward: server ? () => deps.requestForward(ids) : undefined,
     onReact: server
       ? (emoji) => deps.sendFrame({ type: 'reaction', message_id: id, emoji, active: !viewerReacted(emoji) })
@@ -91,12 +92,17 @@ export function deliveryFor(message: DisplayMessage, viewerId: string, peerReadA
 }
 
 /** Whether every selected message may be deleted by the viewer (the bar's delete button). */
-export function canDeleteAll(messages: readonly DisplayMessage[], selected: ReadonlySet<string>, viewerId: string) {
+export function canDeleteAll(
+  messages: readonly DisplayMessage[],
+  selected: ReadonlySet<string>,
+  viewerId: string,
+  canDeleteAny = false,
+) {
   if (selected.size === 0) return false
   let found = 0
   for (const message of messages) {
     if (message.type !== 'broadcast' || !selected.has(message.message_id)) continue
-    if (message.sender_id !== viewerId || message.recalled_at !== null) return false
+    if ((!canDeleteAny && message.sender_id !== viewerId) || message.recalled_at !== null) return false
     found += 1
   }
   return found === selected.size

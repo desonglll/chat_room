@@ -4,9 +4,17 @@
  * send `title` (never the alias-only `name`), responses are the canonical `Chat`
  * descriptor.
  */
-import type { Chat, ChatMembership, CreateChatRequest, JoinPolicy, MembershipRole, UpdateChatRequest } from '../types'
+import type {
+  Chat,
+  ChatMembership,
+  CreateChatRequest,
+  GroupLockStatus,
+  JoinPolicy,
+  MembershipRole,
+  UpdateChatRequest,
+} from '../types'
 import type { ApiClient } from './http'
-import { encodePathSegment } from './http'
+import { encodePathSegment, QueryParams } from './http'
 
 const chatPath = (chatId: string, suffix = ''): string => `/api/chats/${encodePathSegment(chatId)}${suffix}`
 
@@ -66,8 +74,54 @@ export function inviteChatMember(
   chatId: string,
   token: string,
   username: string,
+  direct = false,
 ): Promise<ChatMembership> {
-  return client.json<ChatMembership>('POST', chatPath(chatId, '/invitations'), { token, body: { username } })
+  return client.json<ChatMembership>('POST', chatPath(chatId, '/invitations'), {
+    token,
+    body: { username, direct },
+  })
+}
+
+export function listChatMemberPage(
+  client: ApiClient,
+  chatId: string,
+  token: string,
+  options: { limit?: number; cursor?: string; filter?: 'all' | 'admins' | 'restricted' } = {},
+): Promise<{ items: ChatMembership[]; next_cursor: string | null }> {
+  const q = new QueryParams()
+  if (options.limit !== undefined) q.set('limit', String(options.limit))
+  if (options.cursor) q.set('cursor', options.cursor)
+  if (options.filter) q.set('filter', options.filter)
+  return client.json<{ items: ChatMembership[]; next_cursor: string | null }>(
+    'GET',
+    `${chatPath(chatId, '/members/page')}${q.toString()}`,
+    { token },
+  )
+}
+
+export function getGroupLock(client: ApiClient, chatId: string, token: string): Promise<GroupLockStatus> {
+  return client.json<GroupLockStatus>('GET', chatPath(chatId, '/lock'), { token })
+}
+
+export function setGroupLock(
+  client: ApiClient,
+  chatId: string,
+  token: string,
+  locked: boolean,
+): Promise<GroupLockStatus> {
+  return client.json<GroupLockStatus>('PUT', chatPath(chatId, '/lock'), { token, body: { locked } })
+}
+
+export async function setConversationAlias(
+  client: ApiClient,
+  chatId: string,
+  token: string,
+  alias: string,
+): Promise<void> {
+  await client.request('PUT', `/api/conversations/${encodePathSegment(chatId)}/alias`, {
+    token,
+    body: { alias },
+  })
 }
 
 export function setChatNickname(

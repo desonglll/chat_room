@@ -147,6 +147,7 @@ pub async fn list_pins(
     Path(room_id): Path<Uuid>,
 ) -> Result<Json<Vec<ChatPin>>, StatusCode> {
     let user = current_user(&state, &headers).await?;
+    crate::admin_system_lock::require_chat_unlocked(&state, room_id).await?;
     require_active_member(&state, room_id, user.id).await?;
     state
         .chat_pins(room_id, user.id)
@@ -162,6 +163,7 @@ pub async fn pin_message(
     Path((room_id, message_id)): Path<(Uuid, Uuid)>,
 ) -> Result<(StatusCode, Json<ChatPin>), StatusCode> {
     let user = current_user(&state, &headers).await?;
+    crate::admin_system_lock::require_chat_unlocked(&state, room_id).await?;
     require_pin_permission(&state, room_id, user.id).await?;
     let pin = state
         .pin_chat_message(room_id, message_id, user.id)
@@ -188,6 +190,7 @@ pub async fn unpin_message(
     Path((room_id, message_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, StatusCode> {
     let user = current_user(&state, &headers).await?;
+    crate::admin_system_lock::require_chat_unlocked(&state, room_id).await?;
     require_pin_permission(&state, room_id, user.id).await?;
     let removed = state
         .unpin_chat_message(room_id, message_id)

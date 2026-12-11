@@ -7,6 +7,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { ApiError, authStore } from '@tg/core'
 import { Button, IconButton } from '@tg/ui'
 import { useStore } from 'zustand/react'
+import { browserStorage } from '../../app/platform'
+import { persistUpdatedUser } from '../../app/session'
+import { showToast } from '../../app/toast'
 import { profileApi, type AvatarHistoryEntry } from './profileApi'
 import { t } from '../../i18n/index'
 
@@ -58,10 +61,18 @@ export function AvatarCarousel({ userId }: { userId: string }) {
       </section>
     )
   const photo = photos[index] ?? photos[0]!
-  const act = (run: () => Promise<unknown>) => {
+  const act = (run: () => Promise<import('@tg/core').User>) => {
     setBusy(true)
+    setFailure('')
     run()
-      .then(reload)
+      .then((user) => {
+        persistUpdatedUser(browserStorage, authStore, user)
+        reload()
+      })
+      .catch(() => {
+        setFailure(t('w.ux.actionFailed'))
+        showToast(t('w.ux.actionFailed'), 'error')
+      })
       .finally(() => setBusy(false))
   }
   return (

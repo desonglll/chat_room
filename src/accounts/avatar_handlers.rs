@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::models::User;
 use crate::state::SharedState;
-use crate::user_handlers::{bearer_token, optional_bearer_token};
+use crate::user_handlers::bearer_token;
 
 pub const MAX_AVATAR_BYTES: usize = 5 * 1024 * 1024;
 pub const MULTIPART_OVERHEAD_BYTES: usize = 64 * 1024;
@@ -110,7 +110,7 @@ pub async fn download_avatar(
 ) -> Response<Body> {
     // TG-505: the profile-photo rule. A refused viewer gets the same 404 as "no avatar", so
     // the response does not confirm that a hidden photo exists.
-    let viewer = match optional_bearer_token(&headers) {
+    let viewer = match crate::user_handlers::optional_avatar_viewer_token(&headers) {
         Some(token) => match state.session_user(token).await {
             Ok(user) => user.map(|user| user.id),
             Err(_) => return empty_response(StatusCode::INTERNAL_SERVER_ERROR),

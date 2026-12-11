@@ -5,7 +5,7 @@
  */
 import type { MouseEvent } from 'react'
 import type { ConversationSummary } from '@tg/core'
-import { composerStore } from '@tg/core'
+import { composerStore, messageStore, peerReadThrough, selectTimeline } from '@tg/core'
 import { useStore } from 'zustand/react'
 import { ChatListRow } from './ChatListRow'
 import { toChatRowModel } from './chatRowModel'
@@ -30,8 +30,20 @@ export function ConnectedChatRow({
   onOpen,
 }: ConnectedChatRowProps) {
   const draftText = useStore(composerStore, (state) => state.drafts[conversation.room_id]?.text ?? '')
+  const peerReadAt = useStore(messageStore, (state) =>
+    peerReadThrough(selectTimeline(conversation.room_id)(state), currentUserId),
+  )
   const presence = useChatRowPresence(conversation, currentUserId)
-  const model = toChatRowModel(conversation, { currentUserId, activeChatId, draftText, now })
+  const model = toChatRowModel(conversation, {
+    currentUserId,
+    activeChatId,
+    draftText,
+    now,
+    isReadByPeer: (_chatId, _messageId) =>
+      Boolean(peerReadAt) &&
+      conversation.last_message !== null &&
+      Date.parse(conversation.last_message.created_at) <= Date.parse(peerReadAt),
+  })
   return (
     <ChatListRow
       model={model}

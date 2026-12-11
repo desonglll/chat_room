@@ -70,15 +70,44 @@ impl AppState {
         })
     }
 
-    async fn set_chat_locked(&self, room_id: Uuid, locked: bool) -> Result<bool, sqlx::Error> {
-        let locked_at = locked.then(Utc::now);
+    pub(crate) async fn chat_lock_meta(
+        &self,
+        room_id: Uuid,
+    ) -> Result<Option<(Option<chrono::DateTime<Utc>>, Option<Uuid>, Option<String>)>, sqlx::Error>
+    {
         with_pool!(self, |pool| {
-            sqlx::query("UPDATE chats SET locked_at = $1 WHERE id = $2 AND deleted_at IS NULL")
-                .bind(locked_at)
-                .bind(room_id)
-                .execute(pool)
-                .await
-                .map(|result| result.rows_affected() > 0)
+            sqlx::query_as(
+                "SELECT locked_at, locked_by, lock_scope FROM chats \
+                 WHERE id = $1 AND deleted_at IS NULL",
+            )
+            .bind(room_id)
+            .fetch_optional(pool)
+            .await
+        })
+    }
+
+    pub(crate) async fn set_chat_locked_with_meta(
+        &self,
+        room_id: Uuid,
+        locked: bool,
+        locked_by: Option<Uuid>,
+        lock_scope: Option<&str>,
+    ) -> Result<bool, sqlx::Error> {
+        let locked_at = locked.then(Utc::now);
+        let by = locked.then_some(locked_by).flatten();
+        let scope = locked.then_some(lock_scope).flatten();
+        with_pool!(self, |pool| {
+            sqlx::query(
+                "UPDATE chats SET locked_at = $1, locked_by = $2, lock_scope = $3 \
+                 WHERE id = $4 AND deleted_at IS NULL",
+            )
+            .bind(locked_at)
+            .bind(by)
+            .bind(scope)
+            .bind(room_id)
+            .execute(pool)
+            .await
+            .map(|result| result.rows_affected() > 0)
         })
     }
 }
@@ -178,7 +207,12 @@ pub async fn update_chat(
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
     let updated = state
-        .set_chat_locked(room_id, request.locked)
+        .set_chat_locked_with_meta(
+            room_id,
+            request.locked,
+            request.locked.then_some(actor.id),
+            request.locked.then_some("system"),
+        )
         .await
         .map_err(|error| {
             tracing::error!("update chat lock failed: {error}");
@@ -187,6 +221,7 @@ pub async fn update_chat(
     if !updated {
         return Err(StatusCode::NOT_FOUND);
     }
+    let _ = state.sync_chat_projection(room_id, false).await;
     if request.locked {
         state
             .restart_chat_connections(room_id, CHAT_LOCK_REASON)

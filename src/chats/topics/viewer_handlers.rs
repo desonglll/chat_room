@@ -45,6 +45,7 @@ pub async fn list_topic_messages(
     headers: HeaderMap,
 ) -> Result<Json<Vec<StoredMessage>>, StatusCode> {
     let user = forum_reader(&state, room_id, &headers).await?;
+    crate::admin_system_lock::require_chat_unlocked(&state, room_id).await?;
     password_ok(state.chat(room_id).await, &headers)?;
     let row = topic_of(&state, room_id, topic_id).await?;
     let before = match query.before {
@@ -77,6 +78,7 @@ pub async fn topic_message_context(
     headers: HeaderMap,
 ) -> Result<Json<Vec<StoredMessage>>, StatusCode> {
     let user = forum_reader(&state, room_id, &headers).await?;
+    crate::admin_system_lock::require_chat_unlocked(&state, room_id).await?;
     password_ok(state.chat(room_id).await, &headers)?;
     let row = topic_of(&state, room_id, topic_id).await?;
     state

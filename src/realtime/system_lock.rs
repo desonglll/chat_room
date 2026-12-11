@@ -59,3 +59,23 @@ pub(super) async fn close_if_locked(
         }
     }
 }
+
+pub(super) async fn is_locked(state: &SharedState, room_id: Uuid) -> bool {
+    chat_lock_reason(state, room_id)
+        .await
+        .ok()
+        .flatten()
+        .is_some()
+}
+
+pub(super) async fn live_user(
+    state: &SharedState,
+    fallback: &crate::models::User,
+) -> crate::models::User {
+    state
+        .user_by_id(fallback.id)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| fallback.clone())
+}

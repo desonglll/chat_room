@@ -1,0 +1,58 @@
+.tg-toast-viewport {
+  position: fixed;
+  inset-block-end: var(--tg-space-6);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 1350;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--tg-space-2);
+  pointer-events: none;
+  max-inline-size: min(420px, calc(100vw - 32px));
+}
+
+.tg-toast {
+  pointer-events: auto;
+  border: 1px solid var(--tg-divider);
+  border-radius: var(--tg-radius-pill, 999px);
+  padding: var(--tg-space-2) var(--tg-space-4);
+  font: inherit;
+  font-size: var(--tg-type-label-size);
+  line-height: 1.4;
+  color: var(--tg-text-primary);
+  background: var(--tg-surface-raised);
+  box-shadow: var(--tg-shadow-panel-strong);
+  backdrop-filter: blur(var(--tg-blur-menu));
+  cursor: pointer;
+  animation: tg-toast-in var(--tg-duration-fade) var(--tg-ease-standard);
+}
+
+.tg-toast--success {
+  border-color: var(--tg-accent);
+  color: var(--tg-text-on-accent);
+  background: var(--tg-accent);
+}
+
+.tg-toast--error {
+  border-color: var(--tg-danger);
+  color: var(--tg-text-on-accent);
+  background: var(--tg-danger);
+}
+
+@keyframes tg-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tg-toast {
+    animation: none;
+  }
+}

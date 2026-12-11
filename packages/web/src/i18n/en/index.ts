@@ -38,6 +38,7 @@ import { shell } from './shell'
 import { sticker } from './sticker'
 import { videoNote } from './videoNote'
 import { voice } from './voice'
+import { polish } from './polish'
 
 export const en: Catalog = {
   ...admin,
@@ -78,4 +79,5 @@ export const en: Catalog = {
   ...sticker,
   ...videoNote,
   ...voice,
+  ...polish,
 }

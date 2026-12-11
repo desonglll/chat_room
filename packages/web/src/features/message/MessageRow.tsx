@@ -33,6 +33,7 @@ export function MessageRow({
   menuItems,
   onSelect,
   onReact,
+  onReply,
   sentAt,
   children,
 }: {
@@ -44,6 +45,7 @@ export function MessageRow({
   onSelect?: (() => void) | undefined
   /** TG-901: when set, the context menu opens with a quick-reaction strip. */
   onReact?: ((emoji: string) => void) | undefined
+  onReply?: (() => void) | undefined
   /** The message's timestamp; omitted for a local upload, which is always fresh. */
   sentAt?: string | undefined
   children: ReactNode
@@ -63,6 +65,13 @@ export function MessageRow({
       data-fresh={fresh ? '' : undefined}
       data-selection-mode={selectionMode ? '' : undefined}
       onClick={selectable ? onSelect : undefined}
+      onDoubleClick={(event) => {
+        if (selectionMode || !onReply) return
+        if (event.target instanceof HTMLElement && event.target.closest('a, button, input, textarea, audio, video')) {
+          return
+        }
+        onReply()
+      }}
     >
       {selectionMode ? (
         <span className="tg-message__check" onClick={(event) => event.stopPropagation()}>

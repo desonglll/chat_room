@@ -112,6 +112,7 @@ pub(crate) fn api_routes(
             put(user_handlers::change_password),
         )
         .merge(sessions::routes())
+        .merge(crate::accounts::username::routes())
         .merge(crate::accounts::privacy::routes())
         .merge(crate::accounts::two_factor::routes())
         .merge(crate::accounts::appearance_handlers::routes())

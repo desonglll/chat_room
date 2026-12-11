@@ -5,7 +5,10 @@
  */
 import { useEffect, useState } from 'react'
 import { authStore } from '@tg/core'
+import { Button } from '@tg/ui'
 import { useStore } from 'zustand/react'
+import { copyText } from '../../app/platform'
+import { showToast } from '../../app/toast'
 import { addContactLink } from './profileApi'
 import { t } from '../../i18n/index'
 
@@ -46,6 +49,17 @@ export function ProfileQrCard() {
       </div>
       <p className="tg-profile-qr__hint">{t('w.profile.a17215')}</p>
       <p className="tg-profile-qr__link">{link}</p>
+      <Button
+        variant="tonal"
+        onClick={() =>
+          void copyText(link).then(
+            () => showToast(t('w.username.linkCopied'), 'success'),
+            () => showToast(t('w.ux.actionFailed'), 'error'),
+          )
+        }
+      >
+        {t('w.username.copyLink')}
+      </Button>
     </section>
   )
 }

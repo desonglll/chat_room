@@ -210,7 +210,8 @@ impl AppState {
                  FROM attachments WHERE id = $1 AND access_key = $2 AND (EXISTS (\
                    SELECT 1 FROM messages JOIN chats ON chats.id = messages.room_id \
                    WHERE messages.attachment_id = attachments.id \
-                   AND messages.recalled_at IS NULL AND chats.deleted_at IS NULL\
+                   AND messages.recalled_at IS NULL AND chats.deleted_at IS NULL \
+                   AND chats.locked_at IS NULL\
                  ) OR EXISTS (SELECT 1 FROM favorites \
                    WHERE favorites.attachment_id = attachments.id))",
             )

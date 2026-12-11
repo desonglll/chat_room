@@ -212,4 +212,42 @@ impl AppState {
         self.sync_chat_projection(room_id, false).await?;
         Ok(Some(membership))
     }
+
+    pub async fn user_pending_invitations(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<crate::chats::models::PendingGroupInvitation>, sqlx::Error> {
+        with_pool!(self, |pool| {
+            sqlx::query_as(
+                "SELECT m.room_id, c.title AS chat_title, c.avatar_emoji AS chat_avatar, \
+                 c.chat_type, m.invited_by AS invited_by_id, inviter.username AS invited_by_username, \
+                 inviter.display_name AS invited_by_display_name, m.requested_at \
+                 FROM chat_members AS m \
+                 JOIN chats AS c ON c.id = m.room_id AND c.deleted_at IS NULL AND c.locked_at IS NULL \
+                 LEFT JOIN users AS inviter ON inviter.id = m.invited_by \
+                 WHERE m.user_id = $1 AND m.status = 'invited' \
+                 ORDER BY m.requested_at DESC",
+            )
+            .bind(user_id)
+            .fetch_all(pool)
+            .await
+        })
+    }
+
+    pub async fn decline_chat_invitation(
+        &self,
+        room_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<bool, sqlx::Error> {
+        with_pool!(self, |pool| {
+            sqlx::query(
+                "DELETE FROM chat_members WHERE room_id = $1 AND user_id = $2 AND status = 'invited'",
+            )
+            .bind(room_id)
+            .bind(user_id)
+            .execute(pool)
+            .await
+            .map(|result| result.rows_affected() > 0)
+        })
+    }
 }

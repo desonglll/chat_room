@@ -61,6 +61,21 @@ pub async fn forward_messages(
             }
             continue;
         };
+        if crate::admin_system_lock::chat_lock_reason(&state, source_room_id)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .is_some()
+        {
+            for &target_room_id in &request.target_room_ids {
+                results.push(ForwardResult {
+                    message_id,
+                    target_room_id,
+                    forwarded_message_id: None,
+                    skipped_reason: Some("source chat is locked".into()),
+                });
+            }
+            continue;
+        }
         // TG-201: reading the source needs membership, not the right to send there.
         let is_source_member = state
             .can_read_chat(source_room_id, user.id)
@@ -78,6 +93,19 @@ pub async fn forward_messages(
             continue;
         }
         for &target_room_id in &request.target_room_ids {
+            if crate::admin_system_lock::chat_lock_reason(&state, target_room_id)
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+                .is_some()
+            {
+                results.push(ForwardResult {
+                    message_id,
+                    target_room_id,
+                    forwarded_message_id: None,
+                    skipped_reason: Some("target chat is locked".into()),
+                });
+                continue;
+            }
             let can_send = state
                 .has_chat_permission(target_room_id, user.id, "message.send")
                 .await

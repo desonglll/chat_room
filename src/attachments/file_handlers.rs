@@ -193,6 +193,7 @@ pub(crate) async fn authorize(
     headers: &HeaderMap,
 ) -> Result<(), StatusCode> {
     let chat = state.chat(room_id).await.ok_or(StatusCode::NOT_FOUND)?;
+    crate::admin_system_lock::require_chat_unlocked(state, room_id).await?;
     let token = headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())

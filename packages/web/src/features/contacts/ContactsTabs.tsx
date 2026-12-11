@@ -38,35 +38,123 @@ export function PersonRow({
   )
 }
 
-export function RequestsList({ data, act, api }: { data: ContactsData; act: Act; api: SocialApi }) {
+export function RequestsList({
+  data,
+  act,
+  api,
+  invitations = [],
+  onAcceptInvite,
+  onDeclineInvite,
+}: {
+  data: ContactsData
+  act: Act
+  api: SocialApi
+  invitations?: import('@tg/core').PendingGroupInvitation[]
+  onAcceptInvite?: (roomId: string) => Promise<void>
+  onDeclineInvite?: (roomId: string) => Promise<void>
+}) {
+  const [busyKey, setBusyKey] = useState('')
+  const runBusy = (key: string, fn: () => Promise<unknown>) => {
+    if (busyKey) return
+    setBusyKey(key)
+    void fn().finally(() => setBusyKey(''))
+  }
+  const hasAny = data.incoming.length + data.outgoing.length + invitations.length > 0
   return (
     <ul className="tg-contacts__list">
-      {data.incoming.length + data.outgoing.length === 0 ? (
-        <li className="tg-contacts__empty">{t('w.contacts.noRequests')}</li>
+      {!hasAny ? <li className="tg-contacts__empty">{t('w.contacts.noRequests')}</li> : null}
+      {invitations.length > 0 ? (
+        <li style={{ padding: '6px 12px', fontSize: '12px', fontWeight: 600, color: 'var(--tg-text-secondary)' }}>
+          {t('w.invites.section')}
+        </li>
+      ) : null}
+      {invitations.map((inv) => (
+        <li key={`inv-${inv.room_id}`} className="tg-contacts__item">
+          <div className="tg-contacts__row">
+            <span className="tg-contacts__open">
+              <Avatar label={inv.chat_title} initials={inv.chat_avatar || undefined} size="md" />
+              <span className="tg-contacts__name">
+                <span className="tg-contacts__title">{inv.chat_title}</span>
+                <span className="tg-contacts__status">
+                  {inv.invited_by_display_name || inv.invited_by_username
+                    ? t('w.invites.from', { name: inv.invited_by_display_name || inv.invited_by_username || '' })
+                    : t('w.invites.section')}
+                </span>
+              </span>
+            </span>
+            <span className="tg-contacts__actions">
+              <Button
+                size="sm"
+                loading={busyKey === `acc-inv-${inv.room_id}`}
+                disabled={Boolean(busyKey)}
+                onClick={() => onAcceptInvite && runBusy(`acc-inv-${inv.room_id}`, () => onAcceptInvite(inv.room_id))}
+              >
+                {t('w.invites.accept')}
+              </Button>
+              <Button
+                size="sm"
+                variant="text"
+                loading={busyKey === `dec-inv-${inv.room_id}`}
+                disabled={Boolean(busyKey)}
+                onClick={() => onDeclineInvite && runBusy(`dec-inv-${inv.room_id}`, () => onDeclineInvite(inv.room_id))}
+              >
+                {t('w.invites.decline')}
+              </Button>
+            </span>
+          </div>
+        </li>
+      ))}
+      {data.incoming.length > 0 ? (
+        <li style={{ padding: '6px 12px', fontSize: '12px', fontWeight: 600, color: 'var(--tg-text-secondary)' }}>
+          {t('w.invites.incomingGroup')}
+        </li>
       ) : null}
       {data.incoming.map((request) => (
         <PersonRow key={`in-${request.user.id}`} user={request.user}>
           <Button
             size="sm"
-            onClick={() => void act(() => api.respond(request.user.id, true), t('w.contacts.accepted'))}
+            loading={busyKey === `in-acc-${request.user.id}`}
+            disabled={Boolean(busyKey)}
+            onClick={() =>
+              runBusy(`in-acc-${request.user.id}`, () =>
+                act(() => api.respond(request.user.id, true), t('w.contacts.accepted')),
+              )
+            }
           >
             {t('w.contacts.accept')}
           </Button>
           <Button
             size="sm"
             variant="text"
-            onClick={() => void act(() => api.respond(request.user.id, false), t('w.contacts.declined'))}
+            loading={busyKey === `in-dec-${request.user.id}`}
+            disabled={Boolean(busyKey)}
+            onClick={() =>
+              runBusy(`in-dec-${request.user.id}`, () =>
+                act(() => api.respond(request.user.id, false), t('w.contacts.declined')),
+              )
+            }
           >
             {t('w.contacts.decline')}
           </Button>
         </PersonRow>
       ))}
+      {data.outgoing.length > 0 ? (
+        <li style={{ padding: '6px 12px', fontSize: '12px', fontWeight: 600, color: 'var(--tg-text-secondary)' }}>
+          {t('w.invites.outgoingGroup')}
+        </li>
+      ) : null}
       {data.outgoing.map((request) => (
         <PersonRow key={`out-${request.user.id}`} user={request.user} subtitle={t('w.contacts.waiting')}>
           <Button
             size="sm"
             variant="text"
-            onClick={() => void act(() => api.cancelRequest(request.user.id), t('w.contacts.withdrawn'))}
+            loading={busyKey === `out-${request.user.id}`}
+            disabled={Boolean(busyKey)}
+            onClick={() =>
+              runBusy(`out-${request.user.id}`, () =>
+                act(() => api.cancelRequest(request.user.id), t('w.contacts.withdrawn')),
+              )
+            }
           >
             {t('w.contacts.cancel')}
           </Button>

@@ -48,16 +48,24 @@ impl AppState {
         room_id: Uuid,
         upgraded: bool,
     ) -> Result<(), sqlx::Error> {
-        let row: Option<(String, i64)> = with_pool!(self, |pool| {
+        type ProjectionRow = (
+            String,
+            i64,
+            Option<chrono::DateTime<chrono::Utc>>,
+            Option<Uuid>,
+            Option<String>,
+        );
+        let row: Option<ProjectionRow> = with_pool!(self, |pool| {
             sqlx::query_as(
-                "SELECT chat_type, CAST(member_count AS BIGINT) FROM chats \
+                "SELECT chat_type, CAST(member_count AS BIGINT), \
+                 locked_at, locked_by, lock_scope FROM chats \
                  WHERE id = $1 AND deleted_at IS NULL",
             )
             .bind(room_id)
             .fetch_optional(pool)
             .await
         })?;
-        let Some((chat_type, member_count)) = row else {
+        let Some((chat_type, member_count, locked_at, locked_by, lock_scope)) = row else {
             return Ok(());
         };
         let Some(mut chat) = self.chat(room_id).await else {
@@ -67,6 +75,10 @@ impl AppState {
             chat.chat_type = chat_type;
         }
         chat.member_count = member_count;
+        chat.is_locked = locked_at.is_some();
+        chat.locked_at = locked_at;
+        chat.locked_by = locked_by;
+        chat.lock_scope = lock_scope;
         self.cache_updated_chat(chat.clone()).await;
         if upgraded {
             tracing::info!(%room_id, "group upgraded to supergroup");

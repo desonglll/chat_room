@@ -40,10 +40,9 @@ pub async fn handle_client_message(
     user: &User,
     message: ChatMessage,
 ) {
-    // TG-201: marking read is reading — a member restricted from sending still does it.
-    // TG-202: reacting has its own rule (a channel subscriber reacts), and an edit or recall
-    // is decided per message below (`MessageChange`). In a channel `message.send` is decided
-    // as `message.post`.
+    if super::system_lock::is_locked(state, room_id).await {
+        return;
+    }
     let active = match message {
         ChatMessage::Read { .. } | ChatMessage::Edit { .. } | ChatMessage::Recall { .. } => {
             state.can_read_chat(room_id, user.id).await

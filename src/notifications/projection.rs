@@ -90,17 +90,17 @@ pub(crate) const NOTIFICATION_SELECT: &str = "SELECT notifications.id, notificat
          OR (blocker_id = notifications.actor_id AND blocked_id = notifications.recipient_id)) \
       THEN actor.avatar_emoji ELSE NULL END AS actor_avatar_emoji, \
     notifications.room_id, chats.title AS room_name, notifications.message_id, \
-    messages.content AS message_content, notifications.run_id, \
-    notifications.summary AS stored_summary, \
+    CASE WHEN chats.locked_at IS NULL THEN messages.content ELSE NULL END AS message_content, notifications.run_id, \
+    CASE WHEN chats.locked_at IS NULL THEN notifications.summary ELSE '' END AS stored_summary, \
     CASE WHEN notifications.kind IN ('mention', 'reply') THEN \
-      messages.id IS NOT NULL AND messages.recalled_at IS NULL AND chats.deleted_at IS NULL \
+      messages.id IS NOT NULL AND messages.recalled_at IS NULL AND chats.deleted_at IS NULL AND chats.locked_at IS NULL \
       AND viewer.status = 'active' \
       AND messages.created_at >= COALESCE(viewer.joined_at, viewer.requested_at) \
       AND NOT EXISTS (SELECT 1 FROM user_blocks WHERE \
         (blocker_id = notifications.recipient_id AND blocked_id = notifications.actor_id) OR \
         (blocker_id = notifications.actor_id AND blocked_id = notifications.recipient_id)) \
     WHEN notifications.kind = 'room_join_request' THEN \
-      chats.deleted_at IS NULL AND viewer.status = 'active' AND EXISTS ( \
+      chats.deleted_at IS NULL AND chats.locked_at IS NULL AND viewer.status = 'active' AND EXISTS ( \
         SELECT 1 FROM chat_role_permissions WHERE role_id = viewer.role_id \
           AND permission_key = 'members.review') \
       AND NOT EXISTS (SELECT 1 FROM user_blocks WHERE \
@@ -108,7 +108,7 @@ pub(crate) const NOTIFICATION_SELECT: &str = "SELECT notifications.id, notificat
         (blocker_id = notifications.actor_id AND blocked_id = notifications.recipient_id)) \
     WHEN notifications.kind = 'ai_run_completed' THEN \
       ai_runs.id IS NOT NULL AND (notifications.room_id IS NULL OR \
-        (chats.deleted_at IS NULL AND viewer.status = 'active')) \
+        (chats.deleted_at IS NULL AND chats.locked_at IS NULL AND viewer.status = 'active')) \
     WHEN notifications.kind = 'friend_request' THEN notifications.actor_id IS NOT NULL \
       AND NOT EXISTS (SELECT 1 FROM user_blocks WHERE \
         (blocker_id = notifications.recipient_id AND blocked_id = notifications.actor_id) OR \

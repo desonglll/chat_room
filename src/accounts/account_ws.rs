@@ -27,6 +27,8 @@ struct ChatAccountState {
     membership_role: String,
     pending_join_requests: i64,
     pending_join_requested_at: Option<DateTime<Utc>>,
+    is_locked: bool,
+    lock_scope: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -138,13 +140,15 @@ async fn handle_account_socket(mut socket: WebSocket, state: SharedState) {
                     }
                 };
                 let counts = match state.account_membership_states(user.id).await {
-                    Ok(rows) => rows.into_iter().map(|(room_id, membership_status, membership_role, pending_join_requests, pending_join_requested_at)| ChatAccountState {
+                    Ok(rows) => rows.into_iter().map(|(room_id, membership_status, membership_role, pending_join_requests, pending_join_requested_at, is_locked, lock_scope)| ChatAccountState {
                         room_id,
-                        unread_count: unread.get(&room_id).copied().unwrap_or(0),
+                        unread_count: if is_locked { 0 } else { unread.get(&room_id).copied().unwrap_or(0) },
                         membership_status,
                         membership_role,
                         pending_join_requests,
                         pending_join_requested_at,
+                        is_locked,
+                        lock_scope,
                     }).collect::<Vec<_>>(),
                     Err(error) => {
                         tracing::warn!("load live membership states failed: {}", error);

@@ -31,6 +31,7 @@ pub(super) async fn authorize(
         }
     }
     let token = bearer_token(headers)?;
+    crate::admin_system_lock::require_chat_unlocked(state, room_id).await?;
     let user = state
         .session_user(token)
         .await

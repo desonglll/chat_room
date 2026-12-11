@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     admin::system_admins::token_hash,
-    models::{AuthSession, User},
+    models::User,
     security::AuthAction,
     state::{with_pool, AppState, SharedState},
 };
@@ -125,9 +125,16 @@ pub async fn register(
     peer: Option<ConnectInfo<SocketAddr>>,
     headers: HeaderMap,
     Json(request): Json<RegisterRequest>,
-) -> Result<(StatusCode, Json<AuthSession>), StatusCode> {
+) -> Result<axum::response::Response, StatusCode> {
     let (username, password) = normalize_credentials(request.username, request.password)?;
     require_auth_capacity(&state, &headers, peer, AuthAction::Register, &username).await?;
+    if state
+        .username_taken_by_other(&username, None)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    {
+        return Err(StatusCode::CONFLICT);
+    }
     let password_hash = hash_password(password).await?;
     let user = match state
         .register_user(&username, &password_hash, request.invite_token.as_deref())
@@ -151,7 +158,16 @@ pub async fn register(
     state
         .create_session_with_metadata(user, metadata)
         .await
-        .map(|session| (StatusCode::CREATED, Json(session)))
+        .map(|session| {
+            use axum::response::IntoResponse;
+            let cookie = super::credentials::avatar_session_cookie_header(session.token);
+            let mut resp = (StatusCode::CREATED, Json(session)).into_response();
+            if let Some(value) = cookie {
+                resp.headers_mut()
+                    .append(axum::http::header::SET_COOKIE, value);
+            }
+            resp
+        })
         .map_err(|error| {
             tracing::error!("create registration session failed: {error}");
             StatusCode::INTERNAL_SERVER_ERROR

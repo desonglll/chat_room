@@ -3,15 +3,53 @@
  * and TG-107's status line (typing / members / last seen) under the title, with the
  * connection-state copy taking its place while the socket is not online.
  */
+import { lazy, Suspense } from 'react'
 import type { ChatSocketStatus } from '@tg/core'
 import { chatListStore, selectChatById, uiStore } from '@tg/core'
-import { Avatar } from '@tg/ui'
+import { Avatar, IconButton } from '@tg/ui'
 import { useStore } from 'zustand/react'
 import { ChannelSubtitle } from '../channel/ChannelSubtitle'
 import { EmojiStatus } from '../customEmoji/EmojiStatus'
 import { ChatHeaderStatus } from '../presence'
 import { MobileBackButton } from '../shell/MobileBackButton'
+import { inChatSearchStore } from './inChatSearchStore'
 import { t } from '../../i18n/index'
+
+const GroupLockButton = lazy(() => import('./GroupLockScreen').then((m) => ({ default: m.GroupLockButton })))
+
+function HeaderSearchIcon() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      aria-hidden="true"
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </svg>
+  )
+}
+
+function HeaderInfoIcon() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      aria-hidden="true"
+    >
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M15 4v16" />
+    </svg>
+  )
+}
 
 export const CONNECTION_COPY: Partial<Record<ChatSocketStatus, string>> = {
   get connecting() {
@@ -36,11 +74,15 @@ export function ChatHeader({ chatId, connection }: { chatId: string; connection:
   const chat = useStore(chatListStore, selectChatById(chatId))
   // A private chat has no `/api/chats` descriptor; its sidebar row still names the peer.
   const row = useStore(chatListStore, (state) => state.conversations.find((entry) => entry.room_id === chatId))
-  const title = chat?.title || row?.alias || row?.title || '…'
+  const title = row?.alias || chat?.title || row?.title || '…'
   const emoji = chat?.avatar_emoji || row?.avatar_emoji || undefined
   // TG-1206: a private chat shows the peer's emoji status after the name, as Telegram does.
   const peerId = row?.peer?.id
-  const connectionCopy = CONNECTION_COPY[connection]
+  const isLocked = Boolean(chat?.is_locked || row?.is_locked)
+  const role = chat?.membership_role ?? row?.group?.membership_role
+  const isGroup = row?.kind !== 'direct' && chat?.chat_type !== 'private'
+  const canEmergencyLock = isGroup && !isLocked && (role === 'owner' || role === 'admin')
+  const connectionCopy = isLocked ? t('w.lock.screenTitle') : CONNECTION_COPY[connection]
   const infoOpen = useStore(uiStore, (state) => state.activePanel === 'chatInfo')
 
   return (
@@ -68,6 +110,29 @@ export function ChatHeader({ chatId, connection }: { chatId: string; connection:
           )}
         </span>
       </button>
+      <div className="tg-chat__actions">
+        {!isLocked ? (
+          <IconButton
+            label={t('w.ux.searchInChat')}
+            variant="plain"
+            onClick={() => {
+              const store = inChatSearchStore.getState()
+              if (store.openChatId === chatId) store.close()
+              else store.open(chatId)
+            }}
+          >
+            <HeaderSearchIcon />
+          </IconButton>
+        ) : null}
+        {canEmergencyLock ? (
+          <Suspense fallback={null}>
+            <GroupLockButton chatId={chatId} variant="icon" />
+          </Suspense>
+        ) : null}
+        <IconButton label={t('w.ux.toggleInfo')} variant="plain" onClick={() => toggleChatInfo()}>
+          <HeaderInfoIcon />
+        </IconButton>
+      </div>
     </header>
   )
 }

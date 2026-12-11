@@ -184,9 +184,18 @@ a.tg-chatinfo__item:hover {
   block-size: 1px;
 }
 
-/* Six tabs share the column width: tighter than the strip's default padding. */
+/* Seven tabs in a 320px column: allow smooth horizontal scroll instead of crushing labels. */
+.tg-chatinfo__tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tg-chatinfo__tabs::-webkit-scrollbar {
+  display: none;
+}
+
 .tg-chatinfo__tabs .tg-tabs__tab {
-  min-inline-size: 0;
-  padding-inline: var(--tg-space-1);
+  flex: none;
+  padding-inline: var(--tg-space-2);
   white-space: nowrap;
 }

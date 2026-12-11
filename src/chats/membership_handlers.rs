@@ -146,6 +146,7 @@ pub async fn list_members(
     headers: HeaderMap,
 ) -> Result<Json<Vec<ChatMembership>>, StatusCode> {
     reject_private_chat(&state, room_id).await?;
+    crate::admin_system_lock::require_chat_unlocked(&state, room_id).await?;
     let user = session_user(&state, &headers).await?;
     // TG-1208: an admin who may only ban (no `members.review`) still manages the banned
     // list, so they read exactly those rows; the roster and join requests stay reviewers'.
@@ -180,9 +181,10 @@ pub async fn invite_member(
     Json(request): Json<InviteMemberRequest>,
 ) -> Result<Json<ChatMembership>, StatusCode> {
     reject_private_chat(&state, room_id).await?;
+    crate::admin_system_lock::require_chat_unlocked(&state, room_id).await?;
     let user = session_user(&state, &headers).await?;
     require_permission(&state, room_id, user.id, "members.invite").await?;
-    let username = request.username.trim();
+    let username = request.username.trim().trim_start_matches('@');
     if username.is_empty() {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -204,15 +206,26 @@ pub async fn invite_member(
             tracing::error!("required Chat invitation audit failed: {error}");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
-    state
+    let membership = state
         .invite_chat_member(room_id, user.id, username)
         .await
         .map_err(|error| {
             tracing::error!("invite chat member failed: {}", error);
             StatusCode::INTERNAL_SERVER_ERROR
         })?
-        .map(Json)
-        .ok_or(StatusCode::NOT_FOUND)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if request.direct && membership.status != "active" {
+        if let Some(active) = state
+            .activate_chat_member(room_id, membership.user_id)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        {
+            let _ = state.settle_membership_change(room_id).await;
+            let _ = publish_membership_joined(&state, room_id, &active.username).await;
+            return Ok(Json(active));
+        }
+    }
+    Ok(Json(membership))
 }
 
 /// Set the caller's own nickname within one chat. Any active member can do this —
@@ -224,6 +237,7 @@ pub async fn update_own_nickname(
     Json(request): Json<UpdateNicknameRequest>,
 ) -> Result<Json<ChatMembership>, StatusCode> {
     reject_private_chat(&state, room_id).await?;
+    crate::admin_system_lock::require_chat_unlocked(&state, room_id).await?;
     let user = session_user(&state, &headers).await?;
     let nickname = request.nickname.trim();
     if nickname.chars().count() > MAX_NICKNAME_CHARS || nickname.chars().any(char::is_control) {

@@ -268,6 +268,7 @@ pub async fn public_preview(
         .await
         .map_err(internal)?
         .ok_or(StatusCode::NOT_FOUND)?;
+    crate::admin_system_lock::require_chat_unlocked(&state, chat.id).await?;
     let is_member = matches!(
         state.membership_identity(chat.id, user.id).await.map_err(internal)?,
         Some((status, _)) if status == "active"
@@ -300,6 +301,7 @@ pub async fn join_public(
         .await
         .map_err(internal)?
         .ok_or(StatusCode::NOT_FOUND)?;
+    crate::admin_system_lock::require_chat_unlocked(&state, chat.id).await?;
     // The ordinary join, so bans, locks, approval and the join policy stay in one place.
     request_join(
         state,

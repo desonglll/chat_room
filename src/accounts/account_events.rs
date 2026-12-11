@@ -88,8 +88,10 @@ impl AppState {
         let row: Option<(DateTime<Utc>, Uuid)> = with_pool!(self, |pool| {
             sqlx::query_as(
             "SELECT messages.created_at, messages.id FROM messages \
+             JOIN chats ON chats.id = messages.room_id \
              JOIN chat_members ON chat_members.room_id = messages.room_id \
              WHERE chat_members.user_id = $1 AND chat_members.status = 'active' \
+             AND chats.deleted_at IS NULL AND chats.locked_at IS NULL \
              AND messages.created_at >= COALESCE(chat_members.joined_at, chat_members.requested_at) \
              ORDER BY messages.created_at DESC, messages.id DESC LIMIT 1",
         )
@@ -131,6 +133,7 @@ impl AppState {
              LEFT JOIN message_mentions AS mention ON mention.message_id = messages.id \
                AND mention.mentioned_user_id = $1 \
              WHERE chat_members.user_id = $1 AND chat_members.status = 'active' \
+             AND chats.deleted_at IS NULL AND chats.locked_at IS NULL \
              AND messages.created_at >= COALESCE(chat_members.joined_at, chat_members.requested_at) \
              AND messages.recalled_at IS NULL {cursor_clause} \
              ORDER BY messages.created_at ASC, messages.id ASC LIMIT 200"

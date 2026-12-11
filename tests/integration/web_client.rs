@@ -25,12 +25,13 @@ async fn web_client_is_only_served_when_enabled() {
     assert!(html.contains("<div id=\"root\"></div>"));
     assert!(html.contains("type=\"module\""));
 
-    // The entry is hash-named by vite, so read it out of the shell instead of pinning it.
+    // The entry is hash-named by vite, so read the module entry out of the shell instead of pinning it.
     let entry = html
-        .split("src=\"")
+        .split("type=\"module\"")
         .nth(1)
+        .and_then(|rest| rest.split("src=\"").nth(1))
         .and_then(|rest| rest.split('"').next())
-        .expect("index.html references a script entry");
+        .expect("index.html references a module script entry");
     assert!(entry.starts_with("/assets/"));
     assert!(entry.ends_with(".js"));
 

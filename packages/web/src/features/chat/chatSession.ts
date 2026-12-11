@@ -48,6 +48,12 @@ function replyExtrasFrame(
   }
 }
 
+function applyLockSignal(stores: ChatSessionOptions['stores'], chatId: string, reason: string) {
+  if (reason !== 'room locked' && reason !== 'system locked') return
+  stores.message.getState().clearChat(chatId)
+  stores.chatList.getState().setChatLockState(chatId, true, reason === 'system locked' ? 'system' : 'group')
+}
+
 export function createChatSession(options: ChatSessionOptions): ChatSession {
   const { chatId, currentUserId, clock, stores } = options
   const topic = options.topic ?? null
@@ -236,6 +242,8 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
         socket.on('voice_listened', (frame) => applyVoiceListenedFrame(frame)),
         // TG-901: someone pinned or unpinned here; the bar re-reads the pins.
         socket.on('pins_changed', () => void refreshPins(chatId)),
+        socket.on('auth_fail', (frame) => applyLockSignal(stores, chatId, frame.reason)),
+        socket.on('system', (frame) => applyLockSignal(stores, chatId, frame.content)),
         socket.onStatus((status) => {
           if (status === 'failed') failParked()
           notifySendable()

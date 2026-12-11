@@ -27,7 +27,9 @@ impl AppState {
         query: &str,
         limit: i64,
     ) -> Result<Vec<SocialUser>, sqlx::Error> {
-        let pattern = format!("%{}%", escaped_like(query));
+        let escaped = escaped_like(query);
+        let pattern = format!("%{escaped}%");
+        let prefix = format!("{escaped}%");
         with_pool!(self, |pool| {
             sqlx::query_as(
                 "SELECT users.id, users.username, users.avatar_emoji, users.display_name, \
@@ -43,18 +45,20 @@ impl AppState {
                    AND remarks.friend_id = users.id \
                  WHERE users.id <> $1 \
                    AND (LOWER(users.username) LIKE LOWER($3) ESCAPE '\\' \
-                     OR LOWER(users.display_name) LIKE LOWER($3) ESCAPE '\\') \
+                     OR LOWER(users.display_name) LIKE LOWER($3) ESCAPE '\\' \
+                     OR LOWER(COALESCE(remarks.remark, '')) LIKE LOWER($3) ESCAPE '\\') \
                    AND NOT EXISTS (SELECT 1 FROM user_blocks WHERE \
                      (blocker_id = $1 AND blocked_id = users.id) OR \
                      (blocker_id = users.id AND blocked_id = $1)) \
                  ORDER BY CASE WHEN LOWER(users.username) = LOWER($2) THEN 0 \
-                   WHEN LOWER(users.username) LIKE LOWER($2) || '%' THEN 1 ELSE 2 END, \
+                   WHEN LOWER(users.username) LIKE LOWER($4) ESCAPE '\\' THEN 1 ELSE 2 END, \
                    LOWER(NULLIF(users.display_name, '')), LOWER(users.username), users.id \
-                 LIMIT $4",
+                 LIMIT $5",
             )
             .bind(viewer_id)
             .bind(query)
             .bind(pattern)
+            .bind(prefix)
             .bind(limit)
             .fetch_all(pool)
             .await

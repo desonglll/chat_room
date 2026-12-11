@@ -30,7 +30,7 @@ export function HoverActions({
     <div className="tg-bubble__actions" data-open={picker || more ? '' : undefined}>
       {onReact === undefined ? null : (
         <>
-          <IconButton ref={reactRef} label={t('w.message.f98e94')} size="sm" onClick={() => setPicker(true)}>
+          <IconButton ref={reactRef} label={t('w.message.f98e94')} size="sm" onClick={() => setPicker((open) => !open)}>
             <SmileGlyph />
           </IconButton>
           <Popover
@@ -69,7 +69,7 @@ export function HoverActions({
       )}
       {items.length === 0 ? null : (
         <>
-          <IconButton ref={moreRef} label={t('w.message.77836d')} size="sm" onClick={() => setMore(true)}>
+          <IconButton ref={moreRef} label={t('w.message.77836d')} size="sm" onClick={() => setMore((open) => !open)}>
             <MoreGlyph />
           </IconButton>
           <Menu

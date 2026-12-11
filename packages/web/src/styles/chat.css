@@ -10,6 +10,7 @@
 .tg-chat__header {
   display: flex;
   align-items: center;
+  gap: var(--tg-space-2);
   height: var(--tg-header-height);
   padding: 0 var(--tg-space-3);
   background: var(--tg-surface);
@@ -18,6 +19,9 @@
 
 .tg-chat__identity {
   display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   align-items: center;
   gap: var(--tg-space-3);
   padding: var(--tg-space-1) var(--tg-space-2);
@@ -29,6 +33,101 @@
   text-align: start;
   cursor: pointer;
   transition: background-color var(--tg-transition-fade);
+}
+
+.tg-chat__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--tg-space-1);
+  flex: none;
+}
+
+.tg-chat__lock-btn {
+  color: var(--tg-text-secondary);
+}
+
+.tg-chat__lock-btn:hover {
+  color: var(--tg-danger);
+}
+
+.tg-chat__lock-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--tg-space-8) var(--tg-space-4);
+  text-align: center;
+}
+
+.tg-chat__lock-card {
+  max-inline-size: 380px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--tg-space-3);
+  padding: var(--tg-space-6);
+  border-radius: var(--tg-radius-lg);
+  background: var(--tg-surface);
+  border: 1px solid var(--tg-divider);
+  box-shadow: var(--tg-shadow-panel);
+}
+
+.tg-chat__lock-icon {
+  inline-size: 56px;
+  block-size: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--tg-surface-hover);
+  color: var(--tg-danger);
+}
+
+.tg-bubble__code {
+  font-family: var(--tg-font-mono);
+  font-size: 0.9em;
+  padding: 1px 4px;
+  border-radius: var(--tg-radius-sm);
+  background: var(--tg-surface-hover);
+}
+
+.tg-bubble__pre {
+  margin: var(--tg-space-2) 0;
+  padding: var(--tg-space-2) var(--tg-space-3);
+  border-radius: var(--tg-radius-md);
+  overflow-x: auto;
+  font-family: var(--tg-font-mono);
+  font-size: 0.88em;
+  background: var(--tg-surface-hover);
+}
+
+.tg-bubble__spoiler {
+  border-radius: var(--tg-radius-sm);
+  padding: 0 3px;
+  cursor: pointer;
+  background: var(--tg-text-secondary);
+  color: transparent;
+  transition:
+    background-color var(--tg-transition-fade),
+    color var(--tg-transition-fade);
+}
+
+.tg-bubble__spoiler[data-revealed] {
+  background: transparent;
+  color: inherit;
+}
+
+.tg-chat__lock-title {
+  margin: 0;
+  font-size: var(--tg-type-title-size);
+  font-weight: var(--tg-weight-semibold);
+}
+
+.tg-chat__lock-desc {
+  margin: 0;
+  color: var(--tg-text-secondary);
+  font-size: var(--tg-type-body-size);
+  line-height: 1.5;
 }
 
 .tg-chat__identity:hover {

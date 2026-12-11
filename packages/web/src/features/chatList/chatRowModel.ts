@@ -7,6 +7,7 @@ import { conversationChatType, isConversationMuted } from '@tg/core'
 import type { ChatPreview } from './chatPreview'
 import { buildChatPreview } from './chatPreview'
 import { formatChatListTime } from './chatTime'
+import { t } from '../../i18n/index'
 
 /** Own-last-message delivery tick: one tick sent, two ticks read by the other side. */
 export type OutgoingStatus = 'sent' | 'read'
@@ -49,7 +50,9 @@ export function toChatRowModel(conversation: ConversationSummary, context: RowCo
   const last = conversation.last_message
   const title = conversation.alias || conversation.title
   const { src, initials } = avatarParts(conversation.avatar_emoji)
-  const own = last !== null && !last.recalled && last.sender_id !== null && last.sender_id === context.currentUserId
+  const isLocked = Boolean(conversation.is_locked || conversation.group?.is_locked)
+  const own =
+    !isLocked && last !== null && !last.recalled && last.sender_id !== null && last.sender_id === context.currentUserId
   return {
     chatId: conversation.room_id,
     chatType,
@@ -57,15 +60,17 @@ export function toChatRowModel(conversation: ConversationSummary, context: RowCo
     avatarLabel: title,
     avatarInitials: initials,
     avatarSrc: src,
-    preview: buildChatPreview({
-      chatType,
-      lastMessage: last,
-      currentUserId: context.currentUserId,
-      draftText: context.draftText,
-      active,
-    }),
+    preview: isLocked
+      ? { kind: 'empty', text: t('w.lock.sidebarPreview') }
+      : buildChatPreview({
+          chatType,
+          lastMessage: last,
+          currentUserId: context.currentUserId,
+          draftText: context.draftText,
+          active,
+        }),
     time: formatChatListTime(last?.created_at ?? conversation.last_activity_at, context.now),
-    unreadCount: active ? 0 : conversation.unread_count,
+    unreadCount: active || isLocked ? 0 : conversation.unread_count,
     muted: isConversationMuted(conversation, context.now.getTime()),
     pinned: conversation.preferences.is_pinned && !conversation.preferences.is_archived,
     outgoing: own ? (context.isReadByPeer?.(conversation.room_id, last.message_id) ? 'read' : 'sent') : null,

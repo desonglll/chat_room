@@ -26,6 +26,7 @@ export function LoginPage() {
   const [mode, setMode] = useState<AuthMode>('login')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [inviteToken, setInviteToken] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -109,12 +110,29 @@ export function LoginPage() {
         />
         <TextField
           label={t('w.auth.c839a8')}
-          type="password"
+          type={showPassword ? 'text' : 'password'}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
           name="password"
           hint={mode === 'register' ? t('w.auth.bfd5e7') : undefined}
+          endAdornment={
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? t('w.ux.hidePassword') : t('w.ux.showPassword')}
+              style={{
+                border: 0,
+                background: 'transparent',
+                color: 'var(--tg-text-secondary)',
+                cursor: 'pointer',
+                padding: '0 4px',
+                fontSize: '12px',
+              }}
+            >
+              {showPassword ? t('w.ux.hidePassword') : t('w.ux.showPassword')}
+            </button>
+          }
           required
           fullWidth
         />

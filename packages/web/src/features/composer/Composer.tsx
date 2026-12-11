@@ -24,7 +24,6 @@ import {
   evaluateArithmeticExpression,
   joinClauses,
   labelled,
-  messageStore,
   settingsStore,
 } from '@tg/core'
 import { IconButton, Popover } from '@tg/ui'
@@ -52,6 +51,7 @@ import { stickerLibrary } from '../sticker/stickerLibrary'
 import { StickerSuggestions } from '../sticker/suggest/StickerSuggestions'
 import { t } from '../../i18n/index'
 import { useForwardNotice } from './forwardNotice'
+import { lastOwnMessageId, replyableIds } from './composerTimeline'
 
 export interface ComposerProps {
   chatId: string
@@ -65,26 +65,6 @@ export interface ComposerProps {
 
 /** A draft that is only arithmetic gets a «= 42 · Alt+Enter» hint (quick calculator). */
 const ARITHMETIC = /^[\d\s.+\-*/×÷()（）]*\d[\d\s.+\-*/×÷()（）]*[+\-*/×÷][\d\s.+\-*/×÷()（）]*\d[\s)）]*$/
-
-/** TG-606: messages a keyboard reply can target, oldest first. */
-function replyableIds(chatId: string): string[] {
-  return (messageStore.getState().timelines[chatId]?.messages ?? []).flatMap((message) =>
-    message.type === 'broadcast' && !message.recalled_at && !message.message_id.startsWith('pending:')
-      ? [message.message_id]
-      : [],
-  )
-}
-
-function lastOwnMessageId(chatId: string, userId: string): string | null {
-  const list = messageStore.getState().timelines[chatId]?.messages ?? []
-  for (let index = list.length - 1; index >= 0; index -= 1) {
-    const message = list[index]!
-    if (message.type === 'broadcast' && message.sender_id === userId && !message.recalled_at && message.content) {
-      return message.message_id
-    }
-  }
-  return null
-}
 
 // TG-1003: the voice / round-video recorder (MediaRecorder, waveform, viewfinder) is not needed
 // for first paint; a same-looking disabled mic holds its place until the chunk arrives.

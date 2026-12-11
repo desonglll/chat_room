@@ -22,6 +22,7 @@ import { MemberRow } from './MemberRow'
 import { RestrictionEditor } from './RestrictionEditor'
 import type { ChatAdminState } from './useChatAdmin'
 import { InviteLinksEntry } from '../inviteLinks/InviteLinksEntry'
+import { PendingJoinRequests } from './PendingJoinRequests'
 import { DiscussionLinkEditor } from '../channel/comments/DiscussionLinkEditor'
 import { ChannelSignaturesToggle } from '../channel/ChannelSignaturesToggle'
 import { useChatAdmin } from './useChatAdmin'
@@ -204,6 +205,7 @@ export function ChatAdminPanel({ chatId, api, onClose, initial, initialPage = 'h
         <DiscussionLinkEditor chatId={chatId} chatType={view.chat_type} myPermissions={view.my_permissions} />
         {/* TG-205: `overlay` — a second sheet inside this one fights it for focus. */}
         <InviteLinksEntry chatId={chatId} variant="overlay" />
+        <PendingJoinRequests chatId={chatId} canReview={view.my_permissions.includes('members.review')} />
       </>
     )
   } else if (page.id === 'defaults') {

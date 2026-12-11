@@ -6,8 +6,8 @@ use std::sync::Arc;
 use axum::{routing::get, Router};
 
 use super::{
-    admin_handlers, drafts, handlers, lifecycle_handlers, membership_handlers, message_history,
-    query_handlers as chat_query_handlers, roster_handlers, slow_mode,
+    admin_handlers, drafts, handlers, lifecycle_handlers, lock_handlers, membership_handlers,
+    message_history, query_handlers as chat_query_handlers, roster_handlers, slow_mode,
     topics::handlers as topic_handlers, topics::viewer_handlers as topic_viewer_handlers,
 };
 use crate::{
@@ -32,6 +32,10 @@ fn chat_scoped_routes(prefix: &str, multipart_body_limit: usize) -> Router<Arc<A
             get(chat_query_handlers::get_chat)
                 .patch(lifecycle_handlers::update_chat)
                 .delete(lifecycle_handlers::delete_chat),
+        )
+        .route(
+            &path("/:id/lock"),
+            get(lock_handlers::get_group_lock).put(lock_handlers::update_group_lock),
         )
         .route(&path("/:id/messages"), get(message_history::list_messages))
         .route(

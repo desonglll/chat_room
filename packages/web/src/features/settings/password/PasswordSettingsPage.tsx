@@ -113,9 +113,21 @@ export function PasswordSettingsPage() {
               value={deletePassword}
               onChange={(e) => setDeletePassword(e.target.value)}
             />
-            <Button variant="danger" disabled={!deletePassword} loading={busy} onClick={remove}>
-              {t('w.password.deleteForever')}
-            </Button>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <Button
+                variant="text"
+                disabled={busy}
+                onClick={() => {
+                  setConfirmDelete(false)
+                  setDeletePassword('')
+                }}
+              >
+                {t('w.ux.cancel')}
+              </Button>
+              <Button variant="danger" disabled={!deletePassword} loading={busy} onClick={remove}>
+                {t('w.password.deleteForever')}
+              </Button>
+            </div>
           </>
         ) : (
           <Button variant="danger" onClick={() => setConfirmDelete(true)}>

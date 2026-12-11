@@ -50,6 +50,7 @@ pub async fn list_messages(
     headers: HeaderMap,
 ) -> Result<Json<Vec<StoredMessage>>, StatusCode> {
     let chat = state.chat(id).await.ok_or(StatusCode::NOT_FOUND)?;
+    crate::admin_system_lock::require_chat_unlocked(&state, id).await?;
     let token = bearer_token(&headers)?;
     let user = state
         .session_user(token)

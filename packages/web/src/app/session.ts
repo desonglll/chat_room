@@ -5,8 +5,24 @@
  * with a fake storage and a fake fetch (`session.test.ts`).
  */
 import { clearOfflineData } from './pwa'
-import type { ApiClient, AuthSession, AuthStore, CoreStorage } from '@tg/core'
-import { ApiError, getCurrentUser, loginUser, logoutUser, registerUser } from '@tg/core'
+import type { ApiClient, AuthSession, AuthStore, CoreStorage, User } from '@tg/core'
+import { ApiError, chatListStore, getCurrentUser, loginUser, logoutUser, registerUser } from '@tg/core'
+import { checkTranslationAvailability, resetTranslationState } from '../features/contact/translation'
+
+const signOutCleanups = new Set<() => void>()
+
+export function registerSignOutCleanup(cleanup: () => void): () => void {
+  signOutCleanups.add(cleanup)
+  return () => signOutCleanups.delete(cleanup)
+}
+
+export function persistUpdatedUser(storage: CoreStorage, store: AuthStore, user: User): void {
+  store.getState().updateUser(user)
+  const current = store.getState().session
+  if (current) {
+    storage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ ...current, user }))
+  }
+}
 
 export const SESSION_STORAGE_KEY = 'tg.session.v1'
 
@@ -33,7 +49,10 @@ export function readStoredSession(storage: CoreStorage, nowMs: number): AuthSess
 /** Boot path: restore an unexpired stored session into the auth store. */
 export function hydrateSession({ storage, store }: Omit<SessionDeps, 'client'>, nowMs: number): AuthSession | null {
   const session = readStoredSession(storage, nowMs)
-  if (session) store.getState().setSession(session)
+  if (session) {
+    store.getState().setSession(session)
+    checkTranslationAvailability()
+  }
   return session
 }
 
@@ -45,7 +64,9 @@ export async function revalidateSession({ client, storage, store }: SessionDeps)
   const session = store.getState().session
   if (!session) return
   try {
-    store.getState().updateUser(await getCurrentUser(client, session.token))
+    const fresh = await getCurrentUser(client, session.token)
+    persistUpdatedUser(storage, store, fresh)
+    checkTranslationAvailability()
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       storage.removeItem(SESSION_STORAGE_KEY)
@@ -74,6 +95,7 @@ export async function signIn(deps: SessionDeps, input: SignInInput): Promise<Aut
         : await loginUser(client, input.username, input.password)
     storage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session))
     store.getState().setSession(session)
+    checkTranslationAvailability()
     return session
   } catch (error) {
     store.getState().clearSession()
@@ -86,6 +108,15 @@ export async function signOut({ client, storage, store }: SessionDeps): Promise<
   const token = store.getState().session?.token
   storage.removeItem(SESSION_STORAGE_KEY)
   store.getState().clearSession()
+  chatListStore.getState().reset()
+  resetTranslationState()
+  for (const fn of signOutCleanups) {
+    try {
+      fn()
+    } catch {
+      // Ignore individual store reset failures on logout.
+    }
+  }
   // TG-601: nothing of this account stays readable offline.
   clearOfflineData()
   if (!token) return

@@ -30,7 +30,9 @@ pub(crate) const SELECT_CHATS: &str = "SELECT id, chat_type, title, password_has
      signatures_enabled, history_visible_to_new_members, \
      CAST(member_count AS BIGINT) AS member_count, \
      CAST(NULL AS TEXT) AS membership_status, CAST(NULL AS TEXT) AS membership_role, \
-     CAST(0 AS BIGINT) AS unread_count, created_at FROM chats WHERE deleted_at IS NULL";
+     CAST(0 AS BIGINT) AS unread_count, \
+     locked_at IS NOT NULL AS is_locked, locked_at, locked_by, lock_scope, \
+     created_at FROM chats WHERE deleted_at IS NULL";
 
 macro_rules! with_pool {
     ($state:expr, |$pool:ident| $body:block) => {

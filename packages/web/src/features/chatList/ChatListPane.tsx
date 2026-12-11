@@ -5,10 +5,10 @@
  * owns width, collapse persistence and the mobile list ↔ chat switch.
  */
 import type { MouseEvent } from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useMatch, useNavigate } from 'react-router-dom'
 import type { MenuItem } from '@tg/ui'
-import { authStore, chatListStore, selectToken, settingsStore } from '@tg/core'
+import { authStore, chatListStore, isConversationMuted, selectToken, settingsStore } from '@tg/core'
 import { useStore } from 'zustand/react'
 import { ScrollArea, Skeleton } from '@tg/ui'
 import { adminStore, checkAdmin } from '../admin/adminApi'
@@ -19,7 +19,7 @@ import { openSettings } from '../settings/shell/settingsNavigation'
 import { browserStorage } from '../../app/platform'
 import { signOut } from '../../app/session'
 import { ArchivableChatRow } from './ArchivableChatRow'
-import { setChatArchived } from './archiveActions'
+import { setChatArchived, setChatMuted, setChatPinned } from './archiveActions'
 import { archiveTitle, ArchiveRow } from './ArchiveRow'
 import type { ArchiveRowMode } from './archiveRowMode'
 import { readArchiveRowMode, writeArchiveRowMode } from './archiveRowMode'
@@ -29,16 +29,31 @@ import type { ChatListFolder } from './chatListFilters'
 import { selectChatListView } from './chatListFilters'
 import { ConnectedChatRow } from './ConnectedChatRow'
 import { useFlipReorder } from './flipReorder'
-import { NewChatDialog } from './NewChatDialog'
 import { NewChatFab } from './NewChatFab'
 import { mainMenuIcon } from './mainMenuIcons'
-import { channelApi, CreateChannelDialog } from '../channel'
+import { channelApi } from '../channel/channelApi'
+
+const AliasDialog = lazy(() => import('./AliasDialog').then((m) => ({ default: m.AliasDialog })))
+const PeopleSearchResults = lazy(() =>
+  import('./PeopleSearchResults').then((m) => ({ default: m.PeopleSearchResults })),
+)
+const NewChatDialog = lazy(() => import('./NewChatDialog').then((m) => ({ default: m.NewChatDialog })))
+const CreateChannelDialog = lazy(() =>
+  import('../channel/CreateChannelDialog').then((m) => ({ default: m.CreateChannelDialog })),
+)
 import { useMinuteClock } from './useMinuteClock'
-import { PublicSearchResults } from '../chatPreview/PublicSearchResults'
 import { SavedMessagesRow } from '../savedMessages/SavedMessagesRow'
 import { FolderTabs, useActiveFolder } from '../folders/FolderTabs'
-import { MessageSearchResults, SearchTabs, searchStore } from '../search'
+import { searchStore } from '../search/searchStore'
 import { t } from '../../i18n/index'
+
+const PublicSearchResults = lazy(() =>
+  import('../chatPreview/PublicSearchResults').then((m) => ({ default: m.PublicSearchResults })),
+)
+const MessageSearchResults = lazy(() =>
+  import('../search/MessageSearchResults').then((m) => ({ default: m.MessageSearchResults })),
+)
+const SearchTabs = lazy(() => import('../search/SearchTabs').then((m) => ({ default: m.SearchTabs })))
 
 export interface ChatListPaneProps {
   collapsed?: boolean | undefined
@@ -115,8 +130,16 @@ export function ChatListPane({ collapsed = false, inert = false, onToggleCollaps
     setArchiveMode(mode)
     writeArchiveRowMode(browserStorage, mode)
   }
+  const [aliasTarget, setAliasTarget] = useState<{ roomId: string; alias: string } | null>(null)
+
   const toggleArchive = (chatId: string, archived: boolean) => {
     void setChatArchived({ client: apiClient, token, store: chatListStore }, chatId, !archived)
+  }
+  const togglePin = (chatId: string, pinned: boolean) => {
+    void setChatPinned({ client: apiClient, token, store: chatListStore }, chatId, !pinned)
+  }
+  const toggleMute = (chatId: string, muted: boolean) => {
+    void setChatMuted({ client: apiClient, token, store: chatListStore }, chatId, !muted)
   }
 
   const openChat = (chatId: string, event: MouseEvent<HTMLAnchorElement>) => {
@@ -191,7 +214,11 @@ export function ChatListPane({ collapsed = false, inert = false, onToggleCollaps
       />
       <div className="tg-chatlist__body">
         {folder === 'main' && !collapsed && !searching ? <FolderTabs conversations={conversations} /> : null}
-        {searching ? <SearchTabs query={query} onPick={setQuery} /> : null}
+        {searching ? (
+          <Suspense fallback={null}>
+            <SearchTabs query={query} onPick={setQuery} />
+          </Suspense>
+        ) : null}
         <ScrollArea className="tg-chatlist__scroll" orientation="vertical" overlay>
           {loading && conversations.length === 0 ? (
             <div className="tg-chatlist__loading" aria-hidden="true">
@@ -206,10 +233,14 @@ export function ChatListPane({ collapsed = false, inert = false, onToggleCollaps
           {!loading && failed && conversations.length === 0 ? (
             <p className="tg-chatlist__empty">{t('w.chatList.c19516')}</p>
           ) : null}
-          {empty && !collapsed && !messageTab ? (
-            <p className="tg-chatlist__empty">{query.trim() ? t('w.chatList.39a166') : t('w.chatList.c40e5d')}</p>
+          {empty && !collapsed && !messageTab && !searching ? (
+            <p className="tg-chatlist__empty">{t('w.chatList.c40e5d')}</p>
           ) : null}
-          {messageTab ? <MessageSearchResults query={query} /> : null}
+          {messageTab ? (
+            <Suspense fallback={null}>
+              <MessageSearchResults query={query} />
+            </Suspense>
+          ) : null}
           <ul className="tg-chatlist__items" hidden={messageTab} ref={itemsRef}>
             {folder === 'main' && !custom && !query.trim() ? (
               <li>
@@ -230,28 +261,42 @@ export function ChatListPane({ collapsed = false, inert = false, onToggleCollaps
                 />
               </li>
             ) : null}
-            {view.rows.map((conversation) => (
-              <li key={conversation.room_id} data-flip-key={conversation.room_id}>
-                <ArchivableChatRow
-                  archived={conversation.preferences.is_archived}
-                  collapsed={collapsed}
-                  onToggleArchive={() => toggleArchive(conversation.room_id, conversation.preferences.is_archived)}
-                >
-                  <ConnectedChatRow
-                    conversation={conversation}
-                    currentUserId={currentUserId}
-                    activeChatId={activeChatId}
+            {view.rows.map((conversation) => {
+              const muted = isConversationMuted(conversation, now.getTime())
+              return (
+                <li key={conversation.room_id} data-flip-key={conversation.room_id}>
+                  <ArchivableChatRow
+                    archived={conversation.preferences.is_archived}
+                    pinned={conversation.preferences.is_pinned}
+                    muted={muted}
                     collapsed={collapsed}
-                    now={now}
-                    onOpen={openChat}
-                  />
-                </ArchivableChatRow>
-              </li>
-            ))}
+                    onToggleArchive={() => toggleArchive(conversation.room_id, conversation.preferences.is_archived)}
+                    onTogglePin={() => togglePin(conversation.room_id, conversation.preferences.is_pinned)}
+                    onToggleMute={() => toggleMute(conversation.room_id, muted)}
+                    onEditAlias={() =>
+                      setAliasTarget({ roomId: conversation.room_id, alias: conversation.alias || '' })
+                    }
+                  >
+                    <ConnectedChatRow
+                      conversation={conversation}
+                      currentUserId={currentUserId}
+                      activeChatId={activeChatId}
+                      collapsed={collapsed}
+                      now={now}
+                      onOpen={openChat}
+                    />
+                  </ArchivableChatRow>
+                </li>
+              )
+            })}
           </ul>
-          {searching && !messageTab ? <PublicSearchResults query={query} /> : null}
-          {/* TG-904: Telegram's default results list messages under the chats. */}
-          {searching && !messageTab ? <MessageSearchResults query={query} inline /> : null}
+          {searching && !messageTab ? (
+            <Suspense fallback={null}>
+              <PeopleSearchResults query={query} />
+              <PublicSearchResults query={query} />
+              <MessageSearchResults query={query} inline />
+            </Suspense>
+          ) : null}
         </ScrollArea>
         {collapsed || searching ? null : (
           <NewChatFab
@@ -261,25 +306,38 @@ export function ChatListPane({ collapsed = false, inert = false, onToggleCollaps
           />
         )}
       </div>
-      <NewChatDialog
-        open={creating}
-        onClose={() => setCreating(false)}
-        token={token}
-        onCreated={(chat) => {
-          setCreating(false)
-          void navigate(`/chat/${chat.id}`)
-        }}
-      />
-      <CreateChannelDialog
-        open={creatingChannel}
-        onClose={() => setCreatingChannel(false)}
-        token={token}
-        api={channelApi}
-        onCreated={(chat) => {
-          setCreatingChannel(false)
-          void navigate(`/chat/${chat.id}`)
-        }}
-      />
+      {aliasTarget ? (
+        <Suspense fallback={null}>
+          <AliasDialog target={aliasTarget} token={token} onClose={() => setAliasTarget(null)} />
+        </Suspense>
+      ) : null}
+      {creating ? (
+        <Suspense fallback={null}>
+          <NewChatDialog
+            open={creating}
+            onClose={() => setCreating(false)}
+            token={token}
+            onCreated={(chat) => {
+              setCreating(false)
+              void navigate(`/chat/${chat.id}`)
+            }}
+          />
+        </Suspense>
+      ) : null}
+      {creatingChannel ? (
+        <Suspense fallback={null}>
+          <CreateChannelDialog
+            open={creatingChannel}
+            onClose={() => setCreatingChannel(false)}
+            token={token}
+            api={channelApi}
+            onCreated={(chat) => {
+              setCreatingChannel(false)
+              void navigate(`/chat/${chat.id}`)
+            }}
+          />
+        </Suspense>
+      ) : null}
     </nav>
   )
 }

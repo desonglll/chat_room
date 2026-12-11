@@ -40,6 +40,7 @@ pub async fn update_chat(
     Json(req): Json<UpdateChatRequest>,
 ) -> Result<Response, StatusCode> {
     reject_private_chat(&state, id).await?;
+    crate::admin_system_lock::require_chat_unlocked(&state, id).await?;
     if req.title.is_none() && req.new_password.is_none() && req.join_policy.is_none() {
         return Err(StatusCode::BAD_REQUEST);
     }

@@ -6,7 +6,7 @@
  * pager and the list component already speak cursors.
  */
 import type { ApiClient, ChatMembership } from '@tg/core'
-import { listChatMembers } from '@tg/core'
+import { ApiError, listChatMemberPage, listChatMembers } from '@tg/core'
 import type { FetchSharedPage } from './sharedPager'
 
 export const MEMBERS_PAGE_SIZE = 50
@@ -49,5 +49,15 @@ export function createMemberSource(
 }
 
 export function chatMemberLoader(client: ApiClient, chatId: string, token: () => string) {
-  return () => listChatMembers(client, chatId, token())
+  return async () => {
+    try {
+      const page = await listChatMemberPage(client, chatId, token(), { limit: 200 })
+      return page.items
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        return listChatMembers(client, chatId, token())
+      }
+      throw error
+    }
+  }
 }

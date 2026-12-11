@@ -90,7 +90,7 @@ impl AppState {
                    ORDER BY following.created_at ASC, following.id ASC LIMIT 1) AS context_after, \
                  messages.created_at \
                  FROM chat_members AS memberships \
-                 JOIN chats ON chats.id = memberships.room_id AND chats.deleted_at IS NULL \
+                 JOIN chats ON chats.id = memberships.room_id AND chats.deleted_at IS NULL AND chats.locked_at IS NULL \
                  JOIN messages ON messages.room_id = chats.id AND messages.recalled_at IS NULL \
                  LEFT JOIN attachments ON attachments.id = messages.attachment_id \
                  LEFT JOIN direct_conversations AS direct ON direct.room_id = chats.id \

@@ -39,7 +39,7 @@ impl AppState {
                    (SELECT COUNT(*) FROM poll_options WHERE poll_options.message_id = polls.message_id) \
                  FROM polls \
                  JOIN messages ON messages.id = polls.message_id AND messages.recalled_at IS NULL \
-                 JOIN chats ON chats.id = polls.room_id AND chats.deleted_at IS NULL \
+                 JOIN chats ON chats.id = polls.room_id AND chats.deleted_at IS NULL AND chats.locked_at IS NULL \
                  WHERE polls.message_id = $1 AND EXISTS (SELECT 1 FROM chat_members \
                    WHERE chat_members.room_id = polls.room_id AND chat_members.user_id = $2 \
                      AND chat_members.status = 'active')",

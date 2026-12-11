@@ -2,6 +2,7 @@
 import { createStore } from 'zustand/vanilla'
 import { authStore, createAdminApi, selectToken } from '@tg/core'
 import { apiClient } from '../../app/client'
+import { registerSignOutCleanup } from '../../app/session'
 
 export const adminApi = createAdminApi(apiClient, () => selectToken(authStore.getState()) || null)
 
@@ -9,6 +10,8 @@ export const adminStore = createStore<{ isAdmin: boolean; checked: boolean }>()(
   isAdmin: false,
   checked: false,
 }))
+
+registerSignOutCleanup(() => adminStore.setState({ isAdmin: false, checked: false }))
 
 /** Asks once per session; the console entry appears only for administrators. */
 export function checkAdmin(): void {

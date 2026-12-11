@@ -59,7 +59,7 @@ pub async fn search_users(
     Query(query): Query<UserSearchQuery>,
 ) -> Result<Json<Vec<SocialUser>>, StatusCode> {
     let user_id = current_user_id(&state, &headers).await?;
-    let value = query.q.trim();
+    let value = query.q.trim().trim_start_matches('@');
     if !(2..=64).contains(&value.chars().count()) || !(1..=50).contains(&query.limit) {
         return Err(StatusCode::BAD_REQUEST);
     }

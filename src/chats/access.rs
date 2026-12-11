@@ -109,19 +109,32 @@ impl AppState {
     pub async fn account_membership_states(
         &self,
         user_id: Uuid,
-    ) -> Result<Vec<(Uuid, String, String, i64, Option<DateTime<Utc>>)>, sqlx::Error> {
+    ) -> Result<
+        Vec<(
+            Uuid,
+            String,
+            String,
+            i64,
+            Option<DateTime<Utc>>,
+            bool,
+            Option<String>,
+        )>,
+        sqlx::Error,
+    > {
         with_pool!(self, |pool| {
             sqlx::query_as(
                 "SELECT memberships.room_id, memberships.status, roles.name, \
-                 CAST(CASE WHEN review.role_id IS NULL THEN 0 \
+                 CAST(CASE WHEN review.role_id IS NULL OR chats.locked_at IS NOT NULL THEN 0 \
                    ELSE (SELECT COUNT(*) FROM chat_members AS requests \
                      WHERE requests.room_id = memberships.room_id \
                        AND requests.status = 'pending') END AS BIGINT), \
-                 CASE WHEN review.role_id IS NULL THEN NULL ELSE \
+                 CASE WHEN review.role_id IS NULL OR chats.locked_at IS NOT NULL THEN NULL ELSE \
                    (SELECT MAX(requests.requested_at) FROM chat_members AS requests \
                      WHERE requests.room_id = memberships.room_id \
-                       AND requests.status = 'pending') END \
+                       AND requests.status = 'pending') END, \
+                 (chats.locked_at IS NOT NULL), chats.lock_scope \
                  FROM chat_members AS memberships \
+                 JOIN chats ON chats.id = memberships.room_id AND chats.deleted_at IS NULL \
                  JOIN chat_roles AS roles ON roles.id = memberships.role_id \
                  LEFT JOIN chat_role_permissions AS review ON review.role_id = roles.id \
                    AND review.permission_key = 'members.review' \

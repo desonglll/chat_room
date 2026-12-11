@@ -86,6 +86,7 @@ function ChatBubble({
       menuItems={items}
       onSelect={actions.onSelect}
       onReact={onReact}
+      onReply={actions.onReply}
       sentAt={message.timestamp}
     >
       <BubbleFrame

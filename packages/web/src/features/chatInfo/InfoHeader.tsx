@@ -9,7 +9,6 @@ import { useLastSeenText } from '../presence'
 import type { InfoHeaderModel } from './chatInfoModel'
 import { memberCountText, subscriberCountText } from './chatInfoModel'
 import { AutoDeleteRow } from './AutoDeleteRow'
-import { NotificationRow } from './NotificationRow'
 import { AtIcon, BellIcon, InfoIcon } from './icons'
 import { t } from '../../i18n/index'
 
@@ -105,7 +104,6 @@ export function InfoDetails({
           onCheckedChange={onNotificationsChange}
         />
       </li>
-      {chatId ? <NotificationRow chatId={chatId} /> : null}
       {chatId ? <AutoDeleteRow chatId={chatId} /> : null}
     </ul>
   )
