@@ -11,6 +11,7 @@
 - 当前里程碑：**M1**（M0 合并完成；用户 2026-09-30 指示继续全部剩余里程碑，运行规则见 D-009）
 
 > 2026-12-11 · OP-201 发布验证与生产上线已完成（基线 `c575d46`，发布镜像 `echo-chat-server:4695806`，域名 `https://chat.sd-machine.online`）。详见 `docs/devlog/OP-201.md`。
+> 2026-12-11 · OP-202 用户名/用户添加流程修复、前端 UI 全面打磨与群组紧急锁定已完成上线（提交 `1b6d9f0`，发布镜像 `echo-chat-server:1b6d9f0`，域名 `https://chat.sd-machine.online`，线上冒烟 3/3 全绿并已清理临时账号）。详见 `docs/devlog/OP-202.md`。
 
 ### 已知抖动测试
 
