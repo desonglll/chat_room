@@ -142,8 +142,10 @@ impl AppState {
     pub async fn notification_unread_count(&self, recipient_id: Uuid) -> Result<i64, sqlx::Error> {
         with_pool!(self, |pool| {
             sqlx::query_scalar(
-                "SELECT COUNT(*) FROM notifications \
-                 WHERE recipient_id = $1 AND read_at IS NULL",
+                "SELECT COUNT(*) FROM notifications AS n \
+                 LEFT JOIN chats AS c ON c.id = n.room_id \
+                 WHERE n.recipient_id = $1 AND n.read_at IS NULL \
+                 AND (n.room_id IS NULL OR (c.deleted_at IS NULL AND c.locked_at IS NULL))",
             )
             .bind(recipient_id)
             .fetch_one(pool)
@@ -155,20 +157,28 @@ impl AppState {
         &self,
         recipient_id: Uuid,
     ) -> Result<NotificationAccountState, sqlx::Error> {
-        let (unread_count, latest_notification_id): (i64, Option<String>) =
-            with_pool!(self, |pool| {
+        let (unread_count, latest_notification_id): (i64, Option<String>) = with_pool!(
+            self,
+            |pool| {
                 sqlx::query_as(
-                    "SELECT COUNT(*) FILTER (WHERE read_at IS NULL) AS unread_count, \
+                    "SELECT COUNT(*) FILTER (WHERE n.read_at IS NULL \
+                       AND (n.room_id IS NULL OR (c.deleted_at IS NULL AND c.locked_at IS NULL))) \
+                       AS unread_count, \
                      (SELECT latest.id FROM notifications AS latest \
+                      LEFT JOIN chats AS lc ON lc.id = latest.room_id \
                       WHERE latest.recipient_id = $1 \
+                        AND (latest.room_id IS NULL OR (lc.deleted_at IS NULL AND lc.locked_at IS NULL)) \
                       ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1) \
                       AS latest_notification_id \
-                     FROM notifications WHERE recipient_id = $1",
+                     FROM notifications AS n \
+                     LEFT JOIN chats AS c ON c.id = n.room_id \
+                     WHERE n.recipient_id = $1",
                 )
                 .bind(recipient_id)
                 .fetch_one(pool)
                 .await
-            })?;
+            }
+        )?;
         Ok(NotificationAccountState {
             unread_count,
             latest_notification_id,

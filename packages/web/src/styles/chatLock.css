@@ -1,0 +1,42 @@
+/* Emergency group lock header button & lock screen (OP-202). */
+
+.tg-chat__lock-btn {
+  color: var(--tg-text-secondary);
+}
+
+.tg-chat__lock-btn:hover {
+  color: var(--tg-danger);
+}
+
+.tg-chat__lock-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--tg-space-8) var(--tg-space-4);
+  text-align: center;
+}
+
+.tg-chat__lock-card {
+  max-inline-size: 380px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--tg-space-3);
+  padding: var(--tg-space-6);
+  border-radius: var(--tg-radius-lg);
+  background: var(--tg-surface);
+  border: 1px solid var(--tg-divider);
+  box-shadow: var(--tg-shadow-panel);
+}
+
+.tg-chat__lock-icon {
+  inline-size: 56px;
+  block-size: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--tg-surface-hover);
+  color: var(--tg-danger);
+}

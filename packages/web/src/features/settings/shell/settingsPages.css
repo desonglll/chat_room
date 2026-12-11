@@ -118,3 +118,9 @@
   outline: var(--tg-focus-ring-width) solid var(--tg-focus-ring);
   outline-offset: 1px;
 }
+
+@media (max-width: 599px) {
+  .tg-settings select {
+    font-size: var(--tg-type-message-size);
+  }
+}

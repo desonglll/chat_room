@@ -8,6 +8,7 @@ import { ApiError, authStore, chatListStore, selectToken } from '@tg/core'
 import type { ConversationSummary } from '@tg/core'
 import { Avatar, Button } from '@tg/ui'
 import { apiClient } from '../../app/client'
+import { MobileBackButton } from '../shell/MobileBackButton'
 import { showToast } from '../../app/toast'
 import { profileApi, type FoundUser } from './profileApi'
 import { t } from '../../i18n/index'
@@ -99,6 +100,7 @@ export function AddContactRoute() {
 
   return (
     <div className="tg-add-contact">
+      <MobileBackButton />
       <section className="tg-add-contact__card" aria-label={`@${user.username}`}>
         <Avatar label={user.display_name || user.username} initials={user.avatar_emoji || undefined} size={96} />
         <p className="tg-add-contact__name">{user.display_name || user.username}</p>

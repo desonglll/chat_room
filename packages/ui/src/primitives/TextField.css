@@ -66,6 +66,12 @@
   line-height: var(--tg-type-subtitle-line);
 }
 
+@media (max-width: 599px) {
+  .tg-field--sm .tg-field__control {
+    font-size: var(--tg-type-message-size);
+  }
+}
+
 .tg-field__control::placeholder {
   color: var(--tg-text-tertiary);
 }

@@ -4,7 +4,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 use super::{
-    models::{ClaimedPushJob, PushPayload},
+    models::{ClaimedPushJob, PushDetailLevel, PushPayload},
     ProductionPushSender,
 };
 use crate::{notifications::NotificationKind, state::AppState};
@@ -102,7 +102,8 @@ pub(crate) async fn dispatch_batch(
                 continue;
             }
         }
-        let mut payload = super::payload::payload_for(&notification, job.show_details && preview);
+        let level = PushDetailLevel::from_db(&job.detail_level);
+        let mut payload = super::payload::payload_for_level(&notification, level, preview);
         payload.silent = silent;
         match sender.send(&job, &payload).await {
             PushSendOutcome::Delivered => state.complete_push_job(&job.id, &claim_token).await?,
@@ -116,7 +117,9 @@ pub(crate) async fn dispatch_batch(
             }
         }
     }
-    Ok(count)
+    let message_count =
+        super::message_jobs::dispatch_message_batch(state, sender, BATCH_SIZE).await?;
+    Ok(count + message_count)
 }
 
 #[cfg(test)]
@@ -163,6 +166,7 @@ mod tests {
                         auth: "auth-key".into(),
                     },
                     show_details: details,
+                    detail_level: None,
                 },
             )
             .await

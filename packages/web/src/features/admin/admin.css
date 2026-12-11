@@ -2,21 +2,29 @@
 .tg-admin {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
   gap: var(--tg-space-3);
+  box-sizing: border-box;
   inline-size: 100%;
   max-inline-size: 56rem;
   margin: 0 auto;
-  padding: var(--tg-space-4);
+  padding: calc(var(--tg-space-4) + env(safe-area-inset-top)) var(--tg-space-4)
+    calc(var(--tg-space-4) + env(safe-area-inset-bottom));
   overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .tg-admin__header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--tg-space-2);
 }
 
 .tg-admin__header h2 {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: var(--tg-type-header-size);
 }

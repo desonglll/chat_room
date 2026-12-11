@@ -36,10 +36,25 @@ export function useChatListSync(token: string): void {
       currentUserId: () => authStore.getState().session?.user.id ?? '',
       resync,
       onSignal: applyAccountSignal,
+      onMessage: (event) => {
+        void import('../notifications/browserNotify').then((mod) => {
+          mod.notifyIncomingMessage(
+            event,
+            uiStore.getState().activeChatId,
+            authStore.getState().session?.user.id ?? '',
+            browserClock.now(),
+          )
+          mod.syncAppBadge()
+        })
+      },
+    })
+    const stopBadge = chatListStore.subscribe(() => {
+      void import('../notifications/browserNotify').then((mod) => mod.syncAppBadge())
     })
     const stopMirror = mirrorTimelines(messageStore, chatListStore)
     return () => {
       stopFeed()
+      stopBadge()
       stopMirror()
     }
   }, [token])

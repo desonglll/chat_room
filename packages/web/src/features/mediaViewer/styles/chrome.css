@@ -7,9 +7,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--tg-space-4);
+  gap: var(--tg-space-2);
   min-block-size: var(--tg-header-height);
-  padding: var(--tg-space-1) var(--tg-space-2) var(--tg-space-1) var(--tg-space-4);
+  padding: calc(var(--tg-space-1) + env(safe-area-inset-top)) var(--tg-space-2) var(--tg-space-1) var(--tg-space-4);
 }
 
 .tg-mv__who {
@@ -28,6 +28,9 @@
 }
 
 .tg-mv__when {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--tg-type-meta-size);
   line-height: var(--tg-type-meta-line);
   opacity: 0.75;
@@ -126,7 +129,7 @@
   align-items: center;
   gap: var(--tg-space-2);
   min-inline-size: 0;
-  padding: var(--tg-space-2) var(--tg-space-4) var(--tg-space-3);
+  padding: var(--tg-space-2) var(--tg-space-4) calc(var(--tg-space-3) + env(safe-area-inset-bottom));
 }
 
 .tg-mv__footer:empty {
@@ -135,7 +138,7 @@
 
 .tg-mv__caption {
   max-inline-size: min(100%, calc(var(--tg-bubble-max-width) * 1.5));
-  max-block-size: calc(var(--tg-type-message-line) * 4);
+  max-block-size: calc(1em * var(--tg-type-message-line) * 4);
   overflow-y: auto;
   text-align: center;
 }

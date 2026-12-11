@@ -95,7 +95,7 @@ export function ChatHeader({ chatId, connection }: { chatId: string; connection:
         aria-label={t('w.chat.49a948')}
         aria-expanded={infoOpen}
       >
-        <Avatar label={title} initials={emoji} />
+        <Avatar label={title} initials={emoji} size={40} />
         <span className="tg-chat__titles">
           <span className="tg-chat__title">
             {title}

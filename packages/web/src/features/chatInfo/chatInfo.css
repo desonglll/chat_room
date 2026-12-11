@@ -30,6 +30,12 @@
   pointer-events: none;
 }
 
+@media (max-width: 599px) {
+  .tg-shell > .tg-chatinfo[data-closing] {
+    inline-size: 100%;
+  }
+}
+
 @keyframes tg-chatinfo-in {
   from {
     transform: translateX(100%);
@@ -77,8 +83,8 @@
   align-items: center;
   gap: var(--tg-space-2);
   flex: none;
-  height: var(--tg-header-height);
-  padding: 0 var(--tg-space-2);
+  min-height: var(--tg-header-height);
+  padding: env(safe-area-inset-top) var(--tg-space-2) 0;
   border-bottom: 1px solid var(--tg-divider);
 }
 

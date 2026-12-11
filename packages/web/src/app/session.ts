@@ -106,6 +106,10 @@ export async function signIn(deps: SessionDeps, input: SignInInput): Promise<Aut
 /** Best-effort server logout; the local session is gone either way. */
 export async function signOut({ client, storage, store }: SessionDeps): Promise<void> {
   const token = store.getState().session?.token
+  if (token) {
+    // OP-203: unsubscribe this browser's Web Push before invalidating the session token.
+    await import('../features/pwa/webPush').then((mod) => mod.disablePush(token)).catch(() => undefined)
+  }
   storage.removeItem(SESSION_STORAGE_KEY)
   store.getState().clearSession()
   chatListStore.getState().reset()

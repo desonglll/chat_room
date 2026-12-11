@@ -1,6 +1,6 @@
 .tg-toast-viewport {
   position: fixed;
-  inset-block-end: var(--tg-space-6);
+  inset-block-end: calc(var(--tg-space-6) + env(safe-area-inset-bottom));
   inset-inline-start: 50%;
   transform: translateX(-50%);
   z-index: 1350;

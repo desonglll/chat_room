@@ -9,7 +9,7 @@
 
 .tg-video-note-host {
   --tg-video-note-size: min(15rem, 62vw);
-  --tg-video-note-size-active: min(20rem, 80vw);
+  --tg-video-note-size-active: min(20rem, 72vw);
   display: flex;
 }
 
@@ -121,7 +121,7 @@
   z-index: 3;
   inset-inline: 0;
   inset-block-end: 100%;
-  block-size: 100vh;
+  block-size: var(--tg-viewport-height, 100dvh);
   background: var(--tg-overlay);
   backdrop-filter: blur(6px);
   pointer-events: none;

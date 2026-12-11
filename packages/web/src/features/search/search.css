@@ -82,6 +82,14 @@
   cursor: pointer;
 }
 
+@media (max-width: 599px) {
+  .tg-search-results__filters select,
+  .tg-search-results__filters input {
+    min-block-size: var(--tg-touch-min);
+    font-size: var(--tg-type-message-size);
+  }
+}
+
 .tg-search-results__filters select {
   padding-inline-end: var(--tg-space-6);
   background:

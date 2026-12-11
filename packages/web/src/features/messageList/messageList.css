@@ -52,6 +52,8 @@
   flex: 1;
   min-height: 0;
   overflow-anchor: none;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
   scrollbar-color: var(--tg-scrollbar) transparent;
 }
@@ -61,6 +63,12 @@
 .tg-mlist__row {
   padding: 0 var(--tg-space-6);
   transition: background-color var(--tg-transition-slide);
+}
+
+@media (max-width: 599px) {
+  .tg-mlist__row {
+    padding: 0 var(--tg-space-2);
+  }
 }
 
 /* The band is for renderers without their own highlight; TG-103 rows draw a wash. */

@@ -9,10 +9,11 @@
 .tg-shell {
   --tg-shell-sidebar-width: var(--tg-column-width);
   position: relative;
-  height: 100dvh;
+  height: var(--tg-viewport-height, 100dvh);
   display: grid;
   grid-template-columns: var(--tg-shell-sidebar-width) minmax(0, 1fr);
   overflow: hidden;
+  overscroll-behavior: none;
   /* TG-108: collapse / expand glides; a drag on the resizer follows the pointer 1:1. */
   transition: grid-template-columns var(--tg-motion-sidebar);
 }
@@ -113,6 +114,11 @@
 
   .tg-shell > .tg-info {
     inline-size: 100%;
+    border-inline-start: 0;
+  }
+
+  .tg-shell__sidebar > .tg-chatlist {
+    border-right: 0;
   }
 
   /* The chat header renders the back button inline as its first child. */

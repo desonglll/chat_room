@@ -12,6 +12,7 @@ import { Avatar, Button } from '@tg/ui'
 import { apiClient } from '../../app/client'
 import { loadChatList } from '../chatList/chatListController'
 import { publicHandlesApi } from './publicHandlesApi'
+import { MobileBackButton } from '../shell/MobileBackButton'
 import { t } from '../../i18n/index'
 
 export interface PublicChatRouteDeps {
@@ -65,6 +66,7 @@ export function PublicChatRoute({ deps = defaultDeps }: { deps?: PublicChatRoute
   if (state.kind === 'missing') {
     return (
       <div className="tg-public">
+        <MobileBackButton />
         <section className="tg-public__card" aria-label={t('w.chatPreview.093bb5')}>
           <p className="tg-public__title">
             {t('w.chatPreview.57811c')}
@@ -112,6 +114,7 @@ export function PublicChatRoute({ deps = defaultDeps }: { deps?: PublicChatRoute
 
   return (
     <div className="tg-public">
+      <MobileBackButton />
       <section className="tg-public__card" aria-label={`@${preview.username}`}>
         <Avatar label={preview.title} initials={preview.avatar_emoji || undefined} size={96} />
         <p className="tg-public__title">{preview.title}</p>

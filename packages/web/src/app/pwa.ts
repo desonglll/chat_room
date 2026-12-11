@@ -93,3 +93,25 @@ export function clearOfflineData(): void {
 export function currentRegistration(): ServiceWorkerRegistration | null {
   return registration
 }
+
+/** Await an active SW registration (avoids racing `register('/sw.js')` on first open). */
+export async function awaitRegistration(timeoutMs = 2500): Promise<ServiceWorkerRegistration | null> {
+  if (registration) return registration
+  const container = worker()
+  if (!container) return null
+  try {
+    const existing = await container.getRegistration('/')
+    if (existing) {
+      registration = existing
+      return existing
+    }
+    const ready = await Promise.race([
+      container.ready,
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), timeoutMs)),
+    ])
+    if (ready) registration = ready
+    return ready
+  } catch {
+    return null
+  }
+}

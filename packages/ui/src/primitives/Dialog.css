@@ -35,7 +35,7 @@
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  max-block-size: calc(100vh - var(--tg-space-8));
+  max-block-size: calc(var(--tg-viewport-height, 100dvh) - var(--tg-space-8));
   background-color: var(--tg-surface);
   color: var(--tg-text-primary);
   box-shadow: var(--tg-shadow-panel-strong);
@@ -89,7 +89,8 @@
 .tg-dialog--bottom .tg-dialog__surface {
   inset-inline: 0;
   inset-block-end: 0;
-  max-block-size: 90vh;
+  max-block-size: 90dvh;
+  padding-block-end: env(safe-area-inset-bottom);
   border-start-start-radius: var(--tg-radius-sheet);
   border-start-end-radius: var(--tg-radius-sheet);
   --tg-ui-sheet-from: translateY(100%);
@@ -98,7 +99,8 @@
 .tg-dialog--top .tg-dialog__surface {
   inset-inline: 0;
   inset-block-start: 0;
-  max-block-size: 90vh;
+  max-block-size: 90dvh;
+  padding-block-start: env(safe-area-inset-top);
   border-end-start-radius: var(--tg-radius-sheet);
   border-end-end-radius: var(--tg-radius-sheet);
   --tg-ui-sheet-from: translateY(-100%);
@@ -109,7 +111,14 @@
   inset-block: 0;
   inline-size: var(--tg-ui-dialog-extent);
   max-inline-size: 100vw;
-  max-block-size: 100vh;
+  max-block-size: var(--tg-viewport-height, 100dvh);
+}
+
+@media (max-width: 599px) {
+  .tg-dialog--left .tg-dialog__surface,
+  .tg-dialog--right .tg-dialog__surface {
+    inline-size: 100%;
+  }
 }
 
 .tg-dialog--left .tg-dialog__surface {

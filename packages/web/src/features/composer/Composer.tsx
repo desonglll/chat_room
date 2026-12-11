@@ -35,11 +35,12 @@ import { ComposerLinkPreview } from '../linkPreview/ComposerLinkPreview'
 import type { ComposerSessionApi } from './composerController'
 import { DropZone } from './DropZone'
 import { ComposerEmojiTab } from './ComposerEmojiTab'
-import { FormatToolbar } from './FormatToolbar'
+const FormatToolbar = lazy(() => import('./FormatToolbar').then((m) => ({ default: m.FormatToolbar })))
 import { CheckGlyph, MicGlyph, SendGlyph, SmileGlyph } from './icons'
 import { MentionPopup, mentionOptionId } from './MentionPopup'
-import { PendingDialog } from './PendingDialog'
 import { ScheduledEntry } from './ScheduledEntry'
+
+const PendingDialog = lazy(() => import('./PendingDialog').then((m) => ({ default: m.PendingDialog })))
 import { SendMenu } from './SendMenu'
 import { useComposerController } from './useComposerController'
 import { useComposerInput } from './useComposerInput'
@@ -188,7 +189,11 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
             onHover={input.setMentionIndex}
           />
         ) : null}
-        {selecting && !mentionOpen ? <FormatToolbar onFormat={input.format} /> : null}
+        {selecting && !mentionOpen ? (
+          <Suspense fallback={null}>
+            <FormatToolbar onFormat={input.format} />
+          </Suspense>
+        ) : null}
         {edit || mentionOpen ? null : (
           <StickerSuggestions
             draft={text}
@@ -318,7 +323,11 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
         />
       </Popover>
       <DropZone anchorRef={rootRef} onFiles={addFiles} />
-      <PendingDialog pending={pending} />
+      {pending.batch ? (
+        <Suspense fallback={null}>
+          <PendingDialog pending={pending} />
+        </Suspense>
+      ) : null}
     </footer>
   )
 }

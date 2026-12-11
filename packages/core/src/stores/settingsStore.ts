@@ -17,11 +17,14 @@ export type AccentId = 'blue' | 'cyan' | 'green' | 'orange' | 'pink' | 'purple' 
 
 export type SendShortcut = 'enter' | 'shift-enter'
 
+export type NotificationDetailLevel = 'full' | 'sender_only' | 'minimal'
+
 export interface SettingsSnapshot {
   theme: ThemePreference
   sendShortcut: SendShortcut
   notificationsEnabled: boolean
   notificationDetails: boolean
+  notificationDetailLevel: NotificationDetailLevel
   /** TG-509: automatic media download per network type. */
   autoDownload: AutoDownloadRules
   /** TG-509: the offline media cache's ceiling (MB) and how long entries are kept (days; 0 = forever). */
@@ -42,6 +45,7 @@ export const DEFAULT_SETTINGS: SettingsSnapshot = {
   sendShortcut: 'enter',
   notificationsEnabled: true,
   notificationDetails: true,
+  notificationDetailLevel: 'full',
   autoDownload: DEFAULT_AUTO_DOWNLOAD,
   cacheLimitMb: 1024,
   cacheRetentionDays: 7,
@@ -82,6 +86,7 @@ export const createSettingsStore = () =>
         sendShortcut,
         notificationsEnabled,
         notificationDetails,
+        notificationDetailLevel,
         autoDownload,
         cacheLimitMb,
         cacheRetentionDays,
@@ -98,6 +103,7 @@ export const createSettingsStore = () =>
           sendShortcut,
           notificationsEnabled,
           notificationDetails,
+          notificationDetailLevel,
           autoDownload,
           cacheLimitMb,
           cacheRetentionDays,

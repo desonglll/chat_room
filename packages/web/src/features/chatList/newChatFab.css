@@ -6,8 +6,8 @@
 
 .tg-chatlist__fab {
   position: absolute;
-  inset-inline-end: var(--tg-space-4);
-  inset-block-end: var(--tg-space-4);
+  inset-inline-end: calc(var(--tg-space-4) + env(safe-area-inset-right));
+  inset-block-end: calc(var(--tg-space-4) + env(safe-area-inset-bottom));
   z-index: 2;
   display: grid;
   place-items: center;

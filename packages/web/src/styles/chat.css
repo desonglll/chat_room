@@ -11,8 +11,8 @@
   display: flex;
   align-items: center;
   gap: var(--tg-space-2);
-  height: var(--tg-header-height);
-  padding: 0 var(--tg-space-3);
+  min-height: var(--tg-header-height);
+  padding: env(safe-area-inset-top) var(--tg-space-3) 0 var(--tg-space-3);
   background: var(--tg-surface);
   border-bottom: 1px solid var(--tg-divider);
 }
@@ -40,47 +40,6 @@
   align-items: center;
   gap: var(--tg-space-1);
   flex: none;
-}
-
-.tg-chat__lock-btn {
-  color: var(--tg-text-secondary);
-}
-
-.tg-chat__lock-btn:hover {
-  color: var(--tg-danger);
-}
-
-.tg-chat__lock-screen {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--tg-space-8) var(--tg-space-4);
-  text-align: center;
-}
-
-.tg-chat__lock-card {
-  max-inline-size: 380px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--tg-space-3);
-  padding: var(--tg-space-6);
-  border-radius: var(--tg-radius-lg);
-  background: var(--tg-surface);
-  border: 1px solid var(--tg-divider);
-  box-shadow: var(--tg-shadow-panel);
-}
-
-.tg-chat__lock-icon {
-  inline-size: 56px;
-  block-size: 56px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--tg-surface-hover);
-  color: var(--tg-danger);
 }
 
 .tg-bubble__code {
@@ -150,6 +109,9 @@
 }
 
 .tg-chat__subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--tg-text-secondary);
   font-size: var(--tg-type-label-size);
   line-height: var(--tg-type-label-line);
@@ -270,7 +232,7 @@
   align-items: center;
   gap: var(--tg-space-2);
   min-height: var(--tg-header-height);
-  margin: var(--tg-space-2) var(--tg-space-4) var(--tg-space-3);
+  margin: var(--tg-space-2) var(--tg-space-4) calc(var(--tg-space-3) + env(safe-area-inset-bottom));
   padding: var(--tg-space-1) var(--tg-space-2);
   border-radius: var(--tg-radius-sheet);
   background: var(--tg-surface);
@@ -280,7 +242,27 @@
 .tg-selection__count {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: var(--tg-weight-medium);
+}
+
+@media (max-width: 599px) {
+  .tg-chat__header {
+    gap: var(--tg-space-1);
+    padding: env(safe-area-inset-top) var(--tg-space-2) 0 var(--tg-space-1);
+  }
+
+  .tg-chat__identity {
+    gap: var(--tg-space-2);
+    padding: var(--tg-space-1);
+  }
+
+  .tg-selection {
+    gap: var(--tg-space-1);
+    margin: var(--tg-space-2) var(--tg-space-2) calc(var(--tg-space-2) + env(safe-area-inset-bottom));
+  }
 }
 
 /* ── Forward picker and delete confirmation ─────────────────────────────── */

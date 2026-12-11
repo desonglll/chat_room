@@ -77,6 +77,17 @@
   pointer-events: none;
 }
 
+@media (max-width: 599px) {
+  .tg-message[data-highlighted]::before,
+  .tg-message[data-selected]::before {
+    inset: var(--tg-bubble-gap) calc(-1 * var(--tg-space-2)) 0;
+  }
+
+  .tg-message__column {
+    max-inline-size: min(var(--tg-bubble-max-width), 85vw);
+  }
+}
+
 .tg-message[data-selected]::before {
   opacity: 0.5;
 }

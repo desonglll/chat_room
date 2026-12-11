@@ -14,7 +14,8 @@
   position: fixed;
   z-index: 1200;
   box-sizing: border-box;
-  max-block-size: calc(100vh - var(--tg-space-8));
+  max-inline-size: calc(100vw - var(--tg-space-4));
+  max-block-size: calc(var(--tg-viewport-height, 100dvh) - var(--tg-space-8));
   border-radius: var(--tg-radius-panel);
   background-color: var(--tg-surface-raised);
   color: var(--tg-text-primary);

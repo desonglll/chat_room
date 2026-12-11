@@ -39,6 +39,7 @@
   display: inline-flex;
   flex: none;
   align-items: center;
+  min-block-size: var(--tg-touch-min);
   gap: var(--tg-space-1);
   padding: var(--tg-space-2) var(--tg-space-2-5);
   border: none;
@@ -49,6 +50,23 @@
   font-size: var(--tg-type-subtitle-size);
   cursor: pointer;
   white-space: nowrap;
+}
+
+@media (max-width: 599px) {
+  .tg-chatlist__body:has(> .tg-folders[data-layout='left']) {
+    flex-direction: column;
+  }
+
+  .tg-folders[data-layout='left'] {
+    flex-direction: row;
+    width: auto;
+    padding: 0 var(--tg-space-2);
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: none;
+    border-bottom: 1px solid var(--tg-divider);
+    background: transparent;
+  }
 }
 
 .tg-folders__tab:hover {

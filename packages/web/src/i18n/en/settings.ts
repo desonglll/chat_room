@@ -86,7 +86,7 @@ export const settings: Catalog = {
   'w.settings.6a13fa': 'Remove {0}',
   'w.settings.6a7140': 'Email code',
   'w.settings.6bbab6': 'Terminate all other sessions',
-  'w.settings.6c14bd': 'Close',
+  'w.settings.6c14bd': 'Off',
   'w.settings.6df240': 'Never share with',
   'w.settings.6f6737': 'Accent colour',
   'w.settings.715022': 'Links',

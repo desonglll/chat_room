@@ -6,8 +6,14 @@ use axum::{
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use super::models::{
-    DeletePushSubscriptionRequest, PushSubscriptionView, SavePushSubscriptionRequest,
+use super::{
+    delivery::{PushSendOutcome, PushSender},
+    models::{
+        DeletePushSubscriptionRequest, InspectPushSubscriptionRequest, PushDetailLevel,
+        PushPayload, PushSubscriptionStatus, PushSubscriptionView, SavePushSubscriptionRequest,
+        TestPushRequest, TestPushResponse, UpdatePushSubscriptionRequest,
+    },
+    ProductionPushSender,
 };
 use crate::{state::SharedState, user_handlers::bearer_token};
 
@@ -132,4 +138,111 @@ pub async fn delete_subscription(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn update_subscription(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(request): Json<UpdatePushSubscriptionRequest>,
+) -> Result<Json<PushSubscriptionView>, StatusCode> {
+    if !state.web_push_config().enabled {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    if !valid_endpoint(
+        &request.endpoint,
+        &state.web_push_config().allowed_endpoint_hosts,
+    ) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let user_id = user_id(&state, &headers).await?;
+    state
+        .update_push_subscription_detail(user_id, &request.endpoint, request.detail_level)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+pub async fn inspect_subscription(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(request): Json<InspectPushSubscriptionRequest>,
+) -> Result<Json<PushSubscriptionStatus>, StatusCode> {
+    if !valid_endpoint(
+        &request.endpoint,
+        &state.web_push_config().allowed_endpoint_hosts,
+    ) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let user_id = user_id(&state, &headers).await?;
+    let detail_level = state
+        .inspect_push_subscription(user_id, &request.endpoint)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(PushSubscriptionStatus {
+        subscribed: detail_level.is_some(),
+        detail_level,
+    }))
+}
+
+pub async fn send_test_push(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    body: Option<Json<TestPushRequest>>,
+) -> Result<Json<TestPushResponse>, StatusCode> {
+    if !state.web_push_config().enabled {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let user_id = user_id(&state, &headers).await?;
+    let endpoint = body.and_then(|Json(req)| req.endpoint);
+    if let Some(ep) = endpoint.as_deref() {
+        if !valid_endpoint(ep, &state.web_push_config().allowed_endpoint_hosts) {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+    }
+    let targets = state
+        .user_push_targets(user_id, endpoint.as_deref())
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if targets.is_empty() {
+        return Ok(Json(TestPushResponse {
+            sent: 0,
+            failed: 0,
+            expired: 0,
+        }));
+    }
+    let sender = ProductionPushSender::new(state.web_push_config())
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut sent = 0;
+    let mut failed = 0;
+    let mut expired = 0;
+    for target in targets {
+        let level = PushDetailLevel::from_db(&target.detail_level);
+        let payload = PushPayload {
+            title: "Echo Gate".into(),
+            body: match level {
+                PushDetailLevel::Full => Some("Test push notification is working.".into()),
+                PushDetailLevel::SenderOnly => None,
+                PushDetailLevel::Minimal => None,
+            },
+            url: "/".into(),
+            tag: "test:push".into(),
+            silent: false,
+        };
+        match sender.send(&target, &payload).await {
+            PushSendOutcome::Delivered => sent += 1,
+            PushSendOutcome::Expired => {
+                let _ = state
+                    .expire_push_subscription(&target.subscription_id)
+                    .await;
+                expired += 1;
+            }
+            PushSendOutcome::Retryable => failed += 1,
+        }
+    }
+    Ok(Json(TestPushResponse {
+        sent,
+        failed,
+        expired,
+    }))
 }

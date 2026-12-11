@@ -5,7 +5,7 @@
   display: flex;
   flex-direction: column;
   min-inline-size: calc(var(--tg-column-width) / 2);
-  max-inline-size: var(--tg-column-width);
+  max-inline-size: min(var(--tg-column-width), calc(100vw - var(--tg-space-4)));
   padding-block: var(--tg-space-1);
   overflow-y: auto;
 }

@@ -11,7 +11,14 @@
   display: flex;
   align-items: flex-end;
   gap: var(--tg-space-2);
-  padding: var(--tg-space-2) var(--tg-space-4) var(--tg-space-3);
+  padding: var(--tg-space-2) var(--tg-space-4) calc(var(--tg-space-3) + env(safe-area-inset-bottom));
+}
+
+@media (max-width: 599px) {
+  .tg-compose {
+    gap: var(--tg-space-1-5);
+    padding: var(--tg-space-1-5) var(--tg-space-2) calc(var(--tg-space-2) + env(safe-area-inset-bottom));
+  }
 }
 
 .tg-compose__field {
@@ -46,7 +53,8 @@
   min-width: 0;
   box-sizing: border-box;
   /* ~12 lines, then the field scrolls — Telegram's cap. */
-  max-height: calc(var(--tg-type-message-line) * 12 + var(--tg-space-3) * 2);
+  max-height: min(32dvh, calc(1em * var(--tg-type-message-line) * 12 + var(--tg-space-3) * 2));
+  overscroll-behavior-y: contain;
   padding: var(--tg-space-3) var(--tg-space-1);
   border: 0;
   background: transparent;
@@ -216,6 +224,8 @@
 .tg-compose__format {
   display: flex;
   gap: var(--tg-space-0-5);
+  max-inline-size: calc(100vw - var(--tg-space-4));
+  overflow-x: auto;
   padding: var(--tg-space-1);
   inset-inline-start: 50%;
   translate: -50% 0;
@@ -257,7 +267,7 @@
 }
 
 .tg-compose__format-url {
-  width: calc(var(--tg-space-20) * 2.5);
+  width: min(calc(var(--tg-space-20) * 2.5), calc(100vw - var(--tg-space-20)));
   padding-inline: var(--tg-space-2);
   border: 0;
   background: transparent;

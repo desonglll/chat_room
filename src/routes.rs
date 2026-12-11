@@ -249,15 +249,7 @@ pub(crate) fn api_routes(
             "/api/notifications/:id/read",
             axum::routing::post(notifications::handlers::mark_read),
         )
-        .route(
-            "/api/push/config",
-            get(push_notifications::handlers::public_config),
-        )
-        .route(
-            "/api/push/subscriptions",
-            axum::routing::post(push_notifications::handlers::save_subscription)
-                .delete(push_notifications::handlers::delete_subscription),
-        )
+        .merge(push_notifications::routes())
         .route(
             "/api/messages/forward",
             axum::routing::post(forward_handlers::forward_messages),

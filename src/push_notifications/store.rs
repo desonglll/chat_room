@@ -1,7 +1,9 @@
 use chrono::{Duration, Utc};
 use uuid::Uuid;
 
-use super::models::{ClaimedPushJob, PushSubscriptionView, SavePushSubscriptionRequest};
+use super::models::{
+    ClaimedPushJob, PushDetailLevel, PushSubscriptionView, SavePushSubscriptionRequest,
+};
 use crate::state::{with_pool, AppState};
 
 impl AppState {
@@ -12,27 +14,93 @@ impl AppState {
     ) -> Result<Option<PushSubscriptionView>, sqlx::Error> {
         let id = Uuid::new_v4().to_string();
         let now = Utc::now();
+        let level = request.resolved_detail_level();
+        let show_details = level.shows_details();
         with_pool!(self, |pool| {
             sqlx::query_as(
                 "INSERT INTO push_subscriptions \
-                 (id, user_id, endpoint, p256dh, auth, show_details, created_at, updated_at) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $7) \
+                 (id, user_id, endpoint, p256dh, auth, show_details, detail_level, created_at, updated_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) \
                  ON CONFLICT(endpoint) DO UPDATE SET \
                    user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, \
-                   show_details = excluded.show_details, updated_at = excluded.updated_at \
+                   show_details = excluded.show_details, detail_level = excluded.detail_level, \
+                   updated_at = excluded.updated_at \
                  WHERE push_subscriptions.user_id = excluded.user_id OR \
                    (push_subscriptions.p256dh = excluded.p256dh AND \
                     push_subscriptions.auth = excluded.auth) \
-                 RETURNING id, show_details, created_at, updated_at",
+                 RETURNING id, show_details, detail_level, created_at, updated_at",
             )
             .bind(id)
             .bind(user_id)
             .bind(&request.endpoint)
             .bind(&request.keys.p256dh)
             .bind(&request.keys.auth)
-            .bind(request.show_details)
+            .bind(show_details)
+            .bind(level.as_str())
             .bind(now)
             .fetch_optional(pool)
+            .await
+        })
+    }
+
+    pub(crate) async fn update_push_subscription_detail(
+        &self,
+        user_id: Uuid,
+        endpoint: &str,
+        level: PushDetailLevel,
+    ) -> Result<Option<PushSubscriptionView>, sqlx::Error> {
+        let now = Utc::now();
+        with_pool!(self, |pool| {
+            sqlx::query_as(
+                "UPDATE push_subscriptions \
+                 SET show_details = $1, detail_level = $2, updated_at = $3 \
+                 WHERE user_id = $4 AND endpoint = $5 \
+                 RETURNING id, show_details, detail_level, created_at, updated_at",
+            )
+            .bind(level.shows_details())
+            .bind(level.as_str())
+            .bind(now)
+            .bind(user_id)
+            .bind(endpoint)
+            .fetch_optional(pool)
+            .await
+        })
+    }
+
+    pub(crate) async fn inspect_push_subscription(
+        &self,
+        user_id: Uuid,
+        endpoint: &str,
+    ) -> Result<Option<PushDetailLevel>, sqlx::Error> {
+        let row: Option<String> = with_pool!(self, |pool| {
+            sqlx::query_scalar(
+                "SELECT detail_level FROM push_subscriptions \
+                 WHERE user_id = $1 AND endpoint = $2",
+            )
+            .bind(user_id)
+            .bind(endpoint)
+            .fetch_optional(pool)
+            .await
+        })?;
+        Ok(row.as_deref().map(PushDetailLevel::from_db))
+    }
+
+    pub(crate) async fn user_push_targets(
+        &self,
+        user_id: Uuid,
+        endpoint: Option<&str>,
+    ) -> Result<Vec<ClaimedPushJob>, sqlx::Error> {
+        with_pool!(self, |pool| {
+            sqlx::query_as(
+                "SELECT id, id AS notification_id, id AS subscription_id, user_id AS recipient_id, \
+                   endpoint, p256dh, auth, detail_level, 0 AS attempts \
+                 FROM push_subscriptions \
+                 WHERE user_id = $1 AND ($2 IS NULL OR endpoint = $2) \
+                 ORDER BY updated_at DESC",
+            )
+            .bind(user_id)
+            .bind(endpoint)
+            .fetch_all(pool)
             .await
         })
     }
@@ -79,7 +147,7 @@ impl AppState {
             sqlx::query_as(
                 "SELECT job.id, job.notification_id, job.subscription_id, \
                    notification.recipient_id, subscription.endpoint, subscription.p256dh, \
-                   subscription.auth, subscription.show_details, job.attempts \
+                   subscription.auth, subscription.detail_level, job.attempts \
                  FROM push_delivery_jobs AS job \
                  JOIN notifications AS notification ON notification.id = job.notification_id \
                  JOIN push_subscriptions AS subscription ON subscription.id = job.subscription_id \

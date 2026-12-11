@@ -184,8 +184,10 @@ impl AppState {
     ) -> Result<Option<NotifyDecision>, sqlx::Error> {
         let member: Option<(String, Option<DateTime<Utc>>)> = with_pool!(self, |pool| {
             sqlx::query_as(
-                "SELECT notification_level, muted_until FROM chat_members \
-                 WHERE user_id = $1 AND room_id = $2 AND status = 'active'",
+                "SELECT m.notification_level, m.muted_until FROM chat_members AS m \
+                 JOIN chats AS c ON c.id = m.room_id \
+                 WHERE m.user_id = $1 AND m.room_id = $2 AND m.status = 'active' \
+                 AND c.deleted_at IS NULL AND c.locked_at IS NULL",
             )
             .bind(recipient_id)
             .bind(room_id)

@@ -59,6 +59,7 @@ export function ContextMenu({
   const region = useRef<HTMLSpanElement>(null)
   const holdTimer = useRef<number | null>(null)
   const holdOrigin = useRef<{ x: number; y: number } | null>(null)
+  const suppressClickUntil = useRef(0)
   const [anchor, setAnchor] = useState<AnchorTarget>(null)
   // TG-108: true while a touch hold is being timed, so the content can shrink under the finger.
   const [holding, setHolding] = useState(false)
@@ -93,6 +94,7 @@ export function ContextMenu({
   const onContextMenu = (event: ReactMouseEvent<HTMLSpanElement>) => {
     if (disabled || items.length === 0) return
     event.preventDefault()
+    if (touchOpen || Date.now() < suppressClickUntil.current) return
     show({ x: event.clientX, y: event.clientY })
   }
 
@@ -104,6 +106,7 @@ export function ContextMenu({
     holdTimer.current = window.setTimeout(() => {
       holdTimer.current = null
       setHolding(false)
+      suppressClickUntil.current = Date.now() + 400
       show(point, true)
     }, longPressMs)
   }
@@ -133,6 +136,12 @@ export function ContextMenu({
       data-tg-holding={holding ? '' : undefined}
       data-tg-touch-open={open && touchOpen ? '' : undefined}
       onContextMenu={onContextMenu}
+      onClickCapture={(event) => {
+        if (Date.now() < suppressClickUntil.current) {
+          event.preventDefault()
+          event.stopPropagation()
+        }
+      }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={cancelHold}

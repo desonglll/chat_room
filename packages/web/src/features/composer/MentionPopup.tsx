@@ -28,11 +28,11 @@ export function MentionPopup({ id, candidates, activeIndex, onPick, onHover }: M
           role="option"
           aria-selected={index === activeIndex}
           className="tg-compose__mention"
-          // mousedown, not click: picking must not blur the textarea first.
+          // mousedown prevents textarea blur on desktop; click handles mobile touch taps cleanly.
           onMouseDown={(event) => {
             event.preventDefault()
-            onPick(member)
           }}
+          onClick={() => onPick(member)}
           onMouseEnter={() => onHover(index)}
         >
           <Avatar label={member.username} initials={member.avatar_emoji || undefined} size="sm" />

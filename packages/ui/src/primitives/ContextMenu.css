@@ -13,6 +13,7 @@
    selection clears it, and the message menu's «引用» quotes that selection (TG-1201). */
 .tg-context-menu[data-tg-holding],
 .tg-context-menu[data-tg-touch-open] {
+  -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
 }

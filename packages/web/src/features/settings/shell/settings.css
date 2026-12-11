@@ -106,7 +106,7 @@
   align-items: center;
   gap: var(--tg-space-2);
   min-block-size: var(--tg-header-height);
-  padding-inline: var(--tg-space-2);
+  padding: env(safe-area-inset-top) var(--tg-space-2) 0;
   background: var(--tg-surface);
   border-block-end: 1px solid var(--tg-divider);
 }

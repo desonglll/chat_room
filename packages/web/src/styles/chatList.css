@@ -17,8 +17,8 @@
   align-items: center;
   gap: var(--tg-space-2);
   flex: none;
-  height: var(--tg-header-height);
-  padding: 0 var(--tg-space-3) 0 var(--tg-space-2);
+  min-height: var(--tg-header-height);
+  padding: env(safe-area-inset-top) var(--tg-space-3) 0 var(--tg-space-2);
 }
 
 .tg-chatlist[data-collapsed] .tg-chatlist__header {
@@ -75,6 +75,12 @@
   color: var(--tg-text-primary);
   font: inherit;
   font-size: var(--tg-type-subtitle-size);
+}
+
+@media (max-width: 599px) {
+  .tg-chatlist__search-input {
+    font-size: var(--tg-type-message-size);
+  }
 }
 
 .tg-chatlist__search-input::placeholder {

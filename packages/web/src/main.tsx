@@ -13,6 +13,7 @@ import { LocaleRoot } from './app/LocaleRoot'
 import { appRouter } from './app/router'
 import { registerPwa } from './app/pwa'
 import { bindTheme } from './app/theme'
+import { bindMobileViewport } from './app/mobileViewport'
 // TG-406: registers the poll bubble body with the message content registry.
 import './features/poll/register'
 // TG-303: registers the sticker message body with the message content registry.
@@ -53,6 +54,7 @@ import './features/album/register'
 // `/login` applies; revalidation is fire-and-forget (a revoked token clears itself).
 settingsStore.getState().hydrate(browserStorage)
 bindTheme(settingsStore)
+bindMobileViewport()
 // TG-510: interface language (no reload on switch; see app/LocaleRoot).
 const language = bindLanguage(settingsStore)
 // TG-601: service worker (production builds), update prompt, install, push deep links.

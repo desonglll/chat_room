@@ -9,6 +9,7 @@
  */
 
 .tg-poll {
+  box-sizing: border-box;
   inline-size: calc(var(--tg-space-20) * 3.5);
   max-inline-size: 100%;
   padding-inline: var(--tg-bubble-padding-inline);

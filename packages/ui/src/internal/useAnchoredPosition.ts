@@ -56,10 +56,14 @@ export function useAnchoredPosition(options: AnchoredPositionOptions): AnchoredP
     const floating = floatingRef.current
     const rect = anchorRect(anchor)
     if (floating === null || rect === null) return
+    const vv = window.visualViewport
     const placed = placeFloating({
       anchor: rect,
       floating: { width: floating.offsetWidth, height: floating.offsetHeight },
-      viewport: { width: window.innerWidth, height: window.innerHeight },
+      viewport: {
+        width: vv ? Math.round(vv.width) : window.innerWidth,
+        height: vv ? Math.round(vv.height) : window.innerHeight,
+      },
       placement,
       offset,
       padding,
@@ -83,11 +87,16 @@ export function useAnchoredPosition(options: AnchoredPositionOptions): AnchoredP
   useEffect(() => {
     if (!active) return
     // `true` on scroll: an anchor inside a scrolled panel moves without the window scrolling.
+    const vv = window.visualViewport
     window.addEventListener('scroll', measure, true)
     window.addEventListener('resize', measure)
+    vv?.addEventListener('resize', measure)
+    vv?.addEventListener('scroll', measure)
     return () => {
       window.removeEventListener('scroll', measure, true)
       window.removeEventListener('resize', measure)
+      vv?.removeEventListener('resize', measure)
+      vv?.removeEventListener('scroll', measure)
     }
   }, [active, measure])
 

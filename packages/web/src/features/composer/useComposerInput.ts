@@ -189,6 +189,11 @@ export function useComposerInput(options: ComposerInputOptions): ComposerInputHa
       return
     }
     if (event.key !== 'Enter' || event.altKey || event.ctrlKey || event.metaKey) return
+    const isTouchPhone =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse) and (hover: none)').matches
+    if (isTouchPhone) return
     const sends = options.sendShortcut === 'shift-enter' ? event.shiftKey : !event.shiftKey
     if (sends) {
       event.preventDefault()

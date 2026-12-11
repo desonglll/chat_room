@@ -1,10 +1,15 @@
 /* The login/register page: one centred card on the sunken backdrop. */
 
 .tg-login {
-  min-height: 100dvh;
+  height: var(--tg-viewport-height, 100dvh);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
   display: grid;
   place-items: center;
-  padding: var(--tg-space-6);
+  padding: calc(var(--tg-space-6) + env(safe-area-inset-top)) calc(var(--tg-space-4) + env(safe-area-inset-right))
+    calc(var(--tg-space-6) + env(safe-area-inset-bottom)) calc(var(--tg-space-4) + env(safe-area-inset-left));
   background: var(--tg-bg-secondary);
 }
 

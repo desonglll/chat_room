@@ -23,6 +23,8 @@ export interface AccountFeedOptions {
   resync: () => void
   /** TG-703: every other frame (`notifications_changed`, `social_changed`, …). */
   onSignal?: ((frame: { type: string } & Record<string, unknown>) => void) | undefined
+  /** OP-203: called on every incoming `new_message` frame for browser alerts. */
+  onMessage?: ((event: AccountMessageEvent) => void) | undefined
 }
 
 type AccountFrame = AccountMessageEvent | { type: 'unread_counts'; chats: AccountChatState[] } | { type: string }
@@ -52,6 +54,7 @@ export function startAccountFeed(options: AccountFeedOptions): () => void {
         state.applyAccountMessage(event, options.activeChatId())
         applyUnarchiveRule(options.store, event, options.currentUserId?.() ?? '', options.clock.now())
       }
+      options.onMessage?.(event)
     } else if (frame.type === 'unread_counts') {
       const chats = (frame as { chats: AccountChatState[] }).chats
       const known = new Set(state.conversations.map((conversation) => conversation.room_id))
