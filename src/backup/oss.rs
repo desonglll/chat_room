@@ -15,6 +15,7 @@ use crate::config::ResolvedBackupOss;
 const BACKUP_OSS_CHUNK_BYTES: usize = 4 * 1024 * 1024;
 
 pub fn build_backup_operator(oss: &ResolvedBackupOss) -> Result<Operator> {
+    opendal::install_default();
     let builder = services::Oss::default()
         .endpoint(&oss.endpoint)
         .bucket(&oss.bucket)
@@ -164,4 +165,42 @@ pub async fn enforce_oss_retention(oss: &ResolvedBackupOss) -> Result<Vec<String
         removed.push(format!("oss://{}/{}", oss.bucket, key));
     }
     Ok(removed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn backup_operator_installs_http_transport() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind ephemeral port");
+        let addr = listener.local_addr().expect("local addr");
+        drop(listener);
+
+        let operator = build_backup_operator(&ResolvedBackupOss {
+            endpoint: format!("http://{addr}"),
+            region: Some("cn-shanghai".to_owned()),
+            bucket: "echo-chat-backups-test".to_owned(),
+            access_key_id: "test-ak".to_owned(),
+            access_key_secret: "test-sk".to_owned(),
+            prefix: "backups/postgres/test".to_owned(),
+            retention_count: 7,
+            operation_timeout_secs: 5,
+            storage_class: "Standard".to_owned(),
+            server_side_encryption: "AES256".to_owned(),
+        })
+        .expect("build operator");
+
+        let err = operator
+            .stat("backups/postgres/test/probe.tar.gz")
+            .await
+            .expect_err("closed local port should fail with transport error");
+        assert_ne!(
+            err.kind(),
+            opendal::ErrorKind::ConfigInvalid,
+            "OpenDAL HTTP transport was not installed: {err}"
+        );
+    }
 }

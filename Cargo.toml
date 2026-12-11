@@ -46,7 +46,7 @@ mime_guess = "2"
 toml = "1.1.4"
 genai = "0.6.5"
 langchain-rust = { version = "=4.6.0", default-features = false }
-opendal = { version = "0.58.1", default-features = false, features = ["services-fs", "services-oss", "executors-tokio"] }
+opendal = { version = "0.58.1", default-features = false, features = ["services-fs", "services-oss", "executors-tokio", "http-transport-reqwest"] }
 redis = { version = "1", features = ["tokio-comp", "connection-manager"] }
 toon-format = { version = "=0.5.0", default-features = false }
 dotenvy = "0.15"

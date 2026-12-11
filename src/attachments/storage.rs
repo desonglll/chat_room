@@ -86,6 +86,7 @@ impl AttachmentStore {
             .await
             .with_context(|| format!("create attachment directory {}", staging.display()))?;
         let operator = if oss.enabled {
+            opendal::install_default();
             let mut builder = services::Oss::default()
                 .endpoint(&oss.endpoint)
                 .bucket(&oss.bucket)
