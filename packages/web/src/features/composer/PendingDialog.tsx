@@ -20,8 +20,14 @@ const sizeLabel = (bytes: number) => {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
+function uploadStageLabel(progress: number): string {
+  if (progress >= 96 && progress < 100) return t('w.upload.processing')
+  return t('w.upload.uploadingPct', Math.max(0, Math.min(100, progress)))
+}
+
 function PendingItem({ item, pending }: { item: PendingAttachment<File>; pending: PendingBatchHandle }) {
   const visual = item.kind === 'photo' || item.kind === 'video'
+  const uploadedBytes = Math.round((item.size * Math.max(0, Math.min(100, item.progress))) / 100)
   return (
     <li className="tg-compose__pending-item" data-kind={item.kind} data-status={item.status}>
       {visual ? (
@@ -37,17 +43,28 @@ function PendingItem({ item, pending }: { item: PendingAttachment<File>; pending
           </span>
           <span className="tg-compose__pending-file-text">
             <span className="tg-compose__pending-file-name">{item.name}</span>
-            <span className="tg-compose__pending-file-size">{sizeLabel(item.size)}</span>
+            <span className="tg-compose__pending-file-size">
+              {item.status === 'uploading'
+                ? `${uploadStageLabel(item.progress)} · ${sizeLabel(uploadedBytes)} / ${sizeLabel(item.size)}`
+                : sizeLabel(item.size)}
+            </span>
           </span>
         </span>
       )}
       {item.status === 'uploading' ? (
-        <progress
-          className="tg-compose__pending-progress"
-          max={100}
-          value={item.progress}
-          aria-label={t('w.composer.211354')}
-        />
+        <>
+          {visual ? (
+            <span className="tg-compose__pending-overlay" aria-live="polite">
+              <span className="tg-compose__pending-pct">{uploadStageLabel(item.progress)}</span>
+            </span>
+          ) : null}
+          <progress
+            className="tg-compose__pending-progress"
+            max={100}
+            value={item.progress}
+            aria-label={t('w.composer.211354')}
+          />
+        </>
       ) : null}
       {item.status === 'failed' ? (
         <span className="tg-compose__pending-error" role="alert">
@@ -73,10 +90,13 @@ export function PendingDialog({ pending }: PendingDialogProps) {
   const { batch } = pending
   const open = batch.items.length > 0
   const retry = batch.items.some((item) => item.status === 'failed')
+  const activeUpload = batch.items.find((item) => item.status === 'uploading')
   return (
     <Modal
       open={open}
-      onClose={pending.clear}
+      onClose={() => {
+        if (!pending.sending) pending.clear()
+      }}
       title={pendingBatchTitle(batch)}
       size="md"
       className="tg-compose__pending"
@@ -86,7 +106,11 @@ export function PendingDialog({ pending }: PendingDialogProps) {
             {t('w.composer.4d0b46')}
           </Button>
           <Button variant="filled" loading={pending.sending} onClick={() => void pending.send()}>
-            {retry ? t('w.composer.e2d53a') : t('w.composer.1214d6')}
+            {pending.sending && activeUpload
+              ? uploadStageLabel(activeUpload.progress)
+              : retry
+                ? t('w.composer.e2d53a')
+                : t('w.composer.1214d6')}
           </Button>
         </>
       }

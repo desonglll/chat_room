@@ -18,10 +18,7 @@ import {
 import { browserFetch } from '../../app/platform'
 import { activeTopicId } from '../forum/activeTopic'
 import type { ComposerController } from './composerController'
-import { isAlbumBatch, sendPendingAlbum } from '../album/sendPendingAlbum'
-import { sendAlbum } from '../album/albumApi'
-import { sendPendingBatch } from './sendPendingBatch'
-import { uploadAttachment, uploadChunks } from './uploadClient'
+import { isAlbumBatch } from '../album/sendPendingAlbum'
 
 export interface PendingBatchHandle {
   batch: PendingBatch<File>
@@ -100,6 +97,13 @@ export function usePendingBatch(chatId: string, controller: ComposerController, 
     setSending(true)
     try {
       const topicId = activeTopicId(chatId)
+      const [{ uploadAttachment, uploadChunks }, { sendPendingBatch }, { sendPendingAlbum }, { sendAlbum }] =
+        await Promise.all([
+          import('./uploadClient'),
+          import('./sendPendingBatch'),
+          import('../album/sendPendingAlbum'),
+          import('../album/albumApi'),
+        ])
       const result = isAlbumBatch(batchRef.current)
         ? await sendPendingAlbum<File>(
             {

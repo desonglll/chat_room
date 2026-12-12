@@ -141,4 +141,8 @@ export const polish: Record<keyof typeof ZhPolish, string> = {
   'w.push.testBodyFull': 'Notifications are working; new messages will appear like this.',
   'w.push.testSent': 'Test notification sent',
   'w.push.testFailed': 'Could not send test notification; please grant notification permission first',
+
+  // Real-time upload progress labels (OP-204)
+  'w.upload.uploadingPct': 'Uploading {0}%',
+  'w.upload.processing': 'Processing…',
 }

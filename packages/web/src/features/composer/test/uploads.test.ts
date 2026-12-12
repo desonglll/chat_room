@@ -175,6 +175,91 @@ describe('uploadAttachment', () => {
     expect(stored).toMatchObject({ id: 'msg-dedup' })
     expect(calls).toHaveLength(2)
   })
+
+  test('streams intermediate byte progress on single_put and reserves final step for complete', async () => {
+    const { fetchImpl } = fakeFetch((url) => {
+      if (url.endsWith('/attachments/uploads')) {
+        return json({
+          upload_id: 'up-prog',
+          received_bytes: 0,
+          deduplicated: false,
+          direct_upload: {
+            mode: 'single_put',
+            method: 'PUT',
+            url: 'https://bucket.oss-cn-shanghai.aliyuncs.com/tmp/uploads/ab/up-prog',
+            headers: { 'content-type': 'image/jpeg' },
+          },
+        })
+      }
+      if (url.endsWith('/complete')) return json({ id: 'msg-prog' })
+      return json({}, 500)
+    })
+    const seen: number[] = []
+    const stored = await uploadAttachment(fetchImpl, {
+      chatId: 'c1',
+      token: 'tok',
+      file: file('photo.jpg', 100),
+      caption: '',
+      replyTo: null,
+      onProgress: (done) => seen.push(done),
+      put: async (req) => {
+        req.onProgress?.(25, 100)
+        req.onProgress?.(60, 100)
+        req.onProgress?.(100, 100)
+        return { status: 200, ok: true, etag: '', bodyText: '' }
+      },
+    })
+    expect(stored).toMatchObject({ id: 'msg-prog' })
+    expect(seen).toContain(24)
+    expect(seen).toContain(57)
+    expect(seen).toContain(96)
+    expect(seen.at(-1)).toBe(100)
+  })
+
+  test('falls back cleanly to server chunks when direct OSS PUT stalls or errors', async () => {
+    const chunkOffsets: number[] = []
+    const { fetchImpl } = fakeFetch((url) => {
+      if (url.endsWith('/attachments/uploads')) {
+        return json({
+          upload_id: 'up-fb',
+          received_bytes: 0,
+          deduplicated: false,
+          direct_upload: {
+            mode: 'single_put',
+            method: 'PUT',
+            url: 'https://bucket.oss-cn-shanghai.aliyuncs.com/tmp/uploads/ab/up-fb',
+            headers: { 'content-type': 'image/jpeg' },
+          },
+        })
+      }
+      if (url.endsWith('/complete')) return json({ id: 'msg-fb' })
+      return json({}, 500)
+    })
+    const stored = await uploadAttachment(fetchImpl, {
+      chatId: 'c1',
+      token: 'tok',
+      file: file('photo.jpg', 10),
+      caption: '',
+      replyTo: null,
+      chunkSize: 6,
+      onProgress: () => undefined,
+      put: async (req) => {
+        if (req.url.includes('oss-cn-shanghai')) {
+          throw new Error('upload stalled')
+        }
+        const offset = Number(new URL(req.url, 'http://x').searchParams.get('offset'))
+        chunkOffsets.push(offset)
+        return {
+          status: 200,
+          ok: true,
+          etag: '',
+          bodyText: JSON.stringify({ received_bytes: Math.min(10, offset + 6) }),
+        }
+      },
+    })
+    expect(stored).toMatchObject({ id: 'msg-fb' })
+    expect(chunkOffsets).toEqual([0, 6])
+  })
 })
 
 describe('sendPendingBatch', () => {

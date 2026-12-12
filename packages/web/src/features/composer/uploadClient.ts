@@ -1,23 +1,29 @@
 /**
  * Attachment upload client supporting:
  * 1. Instant deduplication (same-user SHA-256 hit -> zero bytes uploaded)
- * 2. Aliyun OSS V4 presigned Single-PUT direct upload (zero Rust ingress/egress)
- * 3. Aliyun OSS V4 presigned Multipart concurrent direct upload for large files
- * 4. Automatic fallback to resumable server chunked upload with per-chunk retry
+ * 2. Aliyun OSS V4 presigned Single-PUT direct upload with real-time XHR byte progress
+ * 3. Aliyun OSS V4 presigned Multipart concurrent direct upload with live aggregate progress
+ * 4. Automatic fallback to resumable server chunked upload with stall watchdog & retry
  * 5. Cooperative cancellation (`AbortSignal`) and session cleanup
  */
 import type { FetchLike, StoredMessage } from '@tg/core'
 import { UPLOAD_CHUNK_SIZE } from '@tg/core'
+import { browserFetch } from '../../app/platform'
 import { t } from '../../i18n/index'
+import {
+  abortIfNeeded,
+  MAX_RETRIES,
+  putDirectMultipart,
+  putDirectSingle,
+  sleepWithAbort,
+  type CompletedUploadPart,
+  type DirectUploadTarget,
+  type UploadSource,
+} from './directUpload'
 import { sha256HexOfSource } from './hashBlob'
+import { fetchPut, xhrPut, type UploadPutFn } from './xhrUpload'
 
-export interface UploadSource {
-  name: string
-  size: number
-  type: string
-  lastModified?: number
-  slice(start: number, end: number): Blob
-}
+export type { UploadSource }
 
 export interface UploadRequest {
   chatId: string
@@ -29,25 +35,8 @@ export interface UploadRequest {
   onProgress(uploadedBytes: number, totalBytes: number): void
   signal?: AbortSignal
   chunkSize?: number
-}
-
-interface MultipartPartTarget {
-  part_number: number
-  offset: number
-  size_bytes: number
-  url: string
-}
-
-interface DirectUploadTarget {
-  mode?: 'single_put' | 'multipart'
-  method: string
-  url: string
-  headers?: Record<string, string>
-  multipart?: {
-    oss_upload_id: string
-    part_size_bytes: number
-    parts: MultipartPartTarget[]
-  }
+  /** Optional PUT transport seam for tests; browsers default to XHR for real byte progress. */
+  put?: UploadPutFn
 }
 
 interface CreateUploadSessionResponse {
@@ -55,11 +44,6 @@ interface CreateUploadSessionResponse {
   received_bytes: number
   deduplicated?: boolean
   direct_upload?: DirectUploadTarget | null
-}
-
-interface CompletedUploadPart {
-  part_number: number
-  etag: string
 }
 
 export interface UploadedSession {
@@ -90,128 +74,56 @@ const CREATE_ERRORS: Record<number, string> = {
   },
 }
 
-const MAX_RETRIES = 2
-const MULTIPART_CONCURRENCY = 3
+const COMPLETE_TIMEOUT_MS = 60_000
 
-function abortIfNeeded(signal?: AbortSignal): void {
-  if (signal?.aborted) {
-    const error = new Error('upload cancelled')
-    error.name = 'AbortError'
+function resolvePutTransport(fetchImpl: FetchLike, override?: UploadPutFn): UploadPutFn {
+  if (override) return override
+  if (fetchImpl === browserFetch && typeof XMLHttpRequest !== 'undefined') return xhrPut
+  return fetchPut(fetchImpl)
+}
+
+async function fetchWithTimeout(
+  fetchImpl: FetchLike,
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  parentSignal?: AbortSignal,
+): Promise<Response> {
+  if (typeof AbortController === 'undefined') return fetchImpl(url, init)
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+  const onParentAbort = () => controller.abort()
+  parentSignal?.addEventListener('abort', onParentAbort, { once: true })
+  try {
+    return await fetchImpl(url, { ...init, signal: controller.signal })
+  } catch (error) {
+    if (timedOut) throw new UploadError(t('w.composer.abaa57'), 408)
     throw error
+  } finally {
+    clearTimeout(timer)
+    parentSignal?.removeEventListener('abort', onParentAbort)
   }
-}
-
-async function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (ms <= 0) return
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort)
-      resolve()
-    }, ms)
-    const onAbort = () => {
-      clearTimeout(timer)
-      const error = new Error('upload cancelled')
-      error.name = 'AbortError'
-      reject(error)
-    }
-    signal?.addEventListener('abort', onAbort, { once: true })
-  })
-}
-
-async function putDirectSingle(
-  fetchImpl: FetchLike,
-  target: DirectUploadTarget,
-  file: UploadSource,
-  onProgress: (done: number, total: number) => void,
-  signal?: AbortSignal,
-): Promise<boolean> {
-  const headers: Record<string, string> = {}
-  for (const [key, value] of Object.entries(target.headers ?? {})) {
-    if (key.toLowerCase() !== 'content-length') headers[key] = value
-  }
-  const body = file.slice(0, file.size)
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
-    abortIfNeeded(signal)
-    try {
-      const response = await fetchImpl(target.url, {
-        method: target.method || 'PUT',
-        headers,
-        body,
-        ...(signal ? { signal } : {}),
-      })
-      if (response.ok) {
-        onProgress(file.size, file.size)
-        return true
-      }
-      if (response.status < 500 && response.status !== 429) return false
-    } catch (error) {
-      if ((error as { name?: string })?.name === 'AbortError') throw error
-      if (attempt === MAX_RETRIES) return false
-    }
-    await sleep(300 * 2 ** attempt, signal)
-  }
-  return false
-}
-
-async function putDirectMultipart(
-  fetchImpl: FetchLike,
-  multipart: NonNullable<DirectUploadTarget['multipart']>,
-  file: UploadSource,
-  onProgress: (done: number, total: number) => void,
-  signal?: AbortSignal,
-): Promise<CompletedUploadPart[] | null> {
-  const parts = multipart.parts
-  const completed: CompletedUploadPart[] = []
-  let nextIndex = 0
-  let uploadedBytes = 0
-
-  const uploadOne = async (part: MultipartPartTarget): Promise<CompletedUploadPart | null> => {
-    const chunk = file.slice(part.offset, part.offset + part.size_bytes)
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
-      abortIfNeeded(signal)
-      try {
-        const resp = await fetchImpl(part.url, {
-          method: 'PUT',
-          body: chunk,
-          ...(signal ? { signal } : {}),
-        })
-        if (resp.ok) {
-          const etag = resp.headers.get('etag') ?? resp.headers.get('ETag') ?? ''
-          if (!etag) return null
-          uploadedBytes += part.size_bytes
-          onProgress(Math.min(uploadedBytes, file.size), file.size)
-          return { part_number: part.part_number, etag }
-        }
-        if (resp.status < 500 && resp.status !== 429) return null
-      } catch (error) {
-        if ((error as { name?: string })?.name === 'AbortError') throw error
-        if (attempt === MAX_RETRIES) return null
-      }
-      await sleep(300 * 2 ** attempt, signal)
-    }
-    return null
-  }
-
-  let failed = false
-  const workers = Array.from({ length: Math.min(MULTIPART_CONCURRENCY, parts.length) }, async () => {
-    while (!failed && nextIndex < parts.length) {
-      const part = parts[nextIndex++]!
-      const result = await uploadOne(part)
-      if (!result) {
-        failed = true
-        return
-      }
-      completed.push(result)
-    }
-  })
-  await Promise.all(workers)
-  if (failed || completed.length !== parts.length) return null
-  completed.sort((a, b) => a.part_number - b.part_number)
-  return completed
 }
 
 export async function uploadAttachment(fetchImpl: FetchLike, request: UploadRequest): Promise<StoredMessage> {
-  const uploaded = await uploadChunks(fetchImpl, request)
+  const { file } = request
+  // Reserve the final 4% for server-side verification & commit so the bar never sits at 100% while waiting.
+  const transferCap = file.size > 0 ? Math.max(1, Math.floor(file.size * 0.96)) : 0
+  const uploaded = await uploadChunks(fetchImpl, {
+    ...request,
+    onProgress: (done, total) => {
+      if (total <= 0) {
+        request.onProgress(done, total)
+        return
+      }
+      const scaled = Math.min(transferCap, Math.floor((done / total) * transferCap))
+      request.onProgress(scaled, total)
+    },
+  })
   const auth = { Authorization: `Bearer ${request.token}` }
   abortIfNeeded(request.signal)
   const payload: Record<string, unknown> = {
@@ -221,26 +133,34 @@ export async function uploadAttachment(fetchImpl: FetchLike, request: UploadRequ
     ...(request.topicId ? { topic_id: request.topicId } : {}),
     ...(uploaded.ossUploadId ? { oss_upload_id: uploaded.ossUploadId, parts: uploaded.parts ?? [] } : {}),
   }
-  const completed = await fetchImpl(`/api/attachments/uploads/${encodeURIComponent(uploaded.uploadId)}/complete`, {
-    method: 'POST',
-    headers: { ...auth, 'Content-Type': 'application/json' },
-    cache: 'no-store',
-    body: JSON.stringify(payload),
-    ...(request.signal ? { signal: request.signal } : {}),
-  })
+  const completed = await fetchWithTimeout(
+    fetchImpl,
+    `/api/attachments/uploads/${encodeURIComponent(uploaded.uploadId)}/complete`,
+    {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify(payload),
+    },
+    COMPLETE_TIMEOUT_MS,
+    request.signal,
+  )
   if (!completed.ok) throw new UploadError(t('w.composer.abaa57'), completed.status)
-  return (await completed.json()) as StoredMessage
+  const stored = (await completed.json()) as StoredMessage
+  request.onProgress(file.size, file.size)
+  return stored
 }
 
 /**
  * Create (or resume) an upload session, preferring instant deduplication or direct-to-OSS
- * transfer (Single-PUT / Multipart) and falling back seamlessly to resumable server chunks.
+ * transfer (Single-PUT / Multipart) with real XHR progress and automatic chunk fallback.
  */
 export async function uploadChunks(
   fetchImpl: FetchLike,
   request: Omit<UploadRequest, 'caption' | 'replyTo' | 'topicId'>,
 ): Promise<UploadedSession> {
   const { file, token, signal } = request
+  const putImpl = resolvePutTransport(fetchImpl, request.put)
   const auth = { Authorization: `Bearer ${token}` }
   const init = (method: string, headers: Record<string, string>, body?: BodyInit): RequestInit => ({
     method,
@@ -280,32 +200,39 @@ export async function uploadChunks(
   if (direct) {
     request.onProgress(0, file.size)
     if (direct.mode === 'multipart' && direct.multipart && direct.multipart.parts.length > 0) {
-      const parts = await putDirectMultipart(fetchImpl, direct.multipart, file, request.onProgress, signal)
+      const parts = await putDirectMultipart(putImpl, direct.multipart, file, request.onProgress, signal)
       if (parts) {
         return { uploadId: session.upload_id, ossUploadId: direct.multipart.oss_upload_id, parts }
       }
     } else if (direct.url) {
-      const ok = await putDirectSingle(fetchImpl, direct, file, request.onProgress, signal)
+      const ok = await putDirectSingle(putImpl, direct, file, request.onProgress, signal)
       if (ok) return { uploadId: session.upload_id }
     }
   }
 
-  // Resumable server chunked upload fallback (with per-chunk transient retry).
+  // Resumable server chunked upload fallback (with live byte progress & stall watchdog per chunk).
   const chunkSize = request.chunkSize ?? UPLOAD_CHUNK_SIZE
   let offset = session.received_bytes
   request.onProgress(offset, file.size)
   while (offset < file.size) {
     abortIfNeeded(signal)
-    const chunk = file.slice(offset, Math.min(offset + chunkSize, file.size))
-    let response: Response | null = null
+    const end = Math.min(offset + chunkSize, file.size)
+    const chunk = file.slice(offset, end)
+    const chunkLen = end - offset
+    let result: { status: number; ok: boolean; bodyText: string } | null = null
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
       abortIfNeeded(signal)
       try {
-        response = await fetchImpl(
-          `${uploadPath}/chunks?offset=${offset}`,
-          init('PUT', { ...auth, 'Content-Type': 'application/octet-stream' }, chunk),
-        )
-        if (response.ok || response.status === 409 || (response.status < 500 && response.status !== 429)) {
+        result = await putImpl({
+          url: `${uploadPath}/chunks?offset=${offset}`,
+          method: 'PUT',
+          headers: { ...auth, 'Content-Type': 'application/octet-stream' },
+          body: chunk,
+          totalBytes: chunkLen,
+          onProgress: (loaded) => request.onProgress(Math.min(offset + loaded, file.size), file.size),
+          ...(signal ? { signal } : {}),
+        })
+        if (result.ok || result.status === 409 || (result.status < 500 && result.status !== 429)) {
           break
         }
       } catch (error) {
@@ -315,20 +242,20 @@ export async function uploadChunks(
         }
         if (attempt === MAX_RETRIES) throw error
       }
-      await sleep(300 * 2 ** attempt, signal)
+      await sleepWithAbort(300 * 2 ** attempt, signal)
     }
-    if (!response) throw new UploadError(t('w.composer.907e62'), 0)
-    if (response.status === 409) {
-      const body = (await response.json()) as { received_bytes?: number }
-      const received = body.received_bytes
+    if (!result) throw new UploadError(t('w.composer.907e62'), 0)
+    const parsed = result.bodyText ? (JSON.parse(result.bodyText) as { received_bytes?: number }) : {}
+    if (result.status === 409) {
+      const received = parsed.received_bytes
       if (typeof received !== 'number' || received < 0 || received > file.size || received === offset) {
         throw new UploadError(t('w.composer.907e62'), 409)
       }
       offset = received
-    } else if (!response.ok) {
-      throw new UploadError(t('w.composer.907e62'), response.status)
+    } else if (!result.ok) {
+      throw new UploadError(t('w.composer.907e62'), result.status)
     } else {
-      offset = ((await response.json()) as { received_bytes: number }).received_bytes
+      offset = typeof parsed.received_bytes === 'number' ? parsed.received_bytes : end
     }
     request.onProgress(offset, file.size)
   }

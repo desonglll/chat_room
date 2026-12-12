@@ -137,4 +137,8 @@ export const polish = {
   'w.push.testBodyFull': '通知提醒工作正常，新消息将按此样式显示。',
   'w.push.testSent': '测试通知已发送',
   'w.push.testFailed': '无法发送测试通知，请先在浏览器中允许通知权限',
+
+  // Real-time upload progress labels (OP-204)
+  'w.upload.uploadingPct': '上传中 {0}%',
+  'w.upload.processing': '正在处理…',
 } as const

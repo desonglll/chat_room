@@ -166,11 +166,31 @@
   font-size: var(--tg-type-meta-size);
 }
 
+.tg-compose__pending-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--tg-overlay);
+  pointer-events: none;
+}
+
+.tg-compose__pending-pct {
+  padding: var(--tg-space-1) var(--tg-space-2-5);
+  border-radius: var(--tg-radius-pill);
+  background: var(--tg-media-time-bg);
+  color: var(--tg-text-on-accent);
+  font-size: var(--tg-type-label-size);
+  font-weight: var(--tg-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
 .tg-compose__pending-progress {
   position: absolute;
   inset: auto var(--tg-space-1) var(--tg-space-1);
   width: calc(100% - var(--tg-space-2));
-  height: var(--tg-space-1);
+  height: var(--tg-space-1-5);
+  border-radius: var(--tg-radius-pill);
   accent-color: var(--tg-accent);
 }
 
