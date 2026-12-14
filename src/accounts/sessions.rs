@@ -271,6 +271,12 @@ pub async fn revoke_others(
 
 fn device_name(user_agent: &str) -> String {
     let ua = user_agent.to_ascii_lowercase();
+    if ua.contains("echochat-ios") {
+        return "Echo Chat on iOS".into();
+    }
+    if ua.contains("echochat-android") {
+        return "Echo Chat on Android".into();
+    }
     let browser = if ua.contains("edg/") {
         "Edge"
     } else if ua.contains("firefox/") || ua.contains("fxios/") {
@@ -279,6 +285,8 @@ fn device_name(user_agent: &str) -> String {
         "Chrome"
     } else if ua.contains("safari/") {
         "Safari"
+    } else if (ua.contains("iphone") || ua.contains("ipad")) && ua.contains("applewebkit") {
+        "App"
     } else {
         return "Unknown device".into();
     };

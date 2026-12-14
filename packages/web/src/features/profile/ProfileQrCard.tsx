@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { authStore } from '@tg/core'
 import { Button } from '@tg/ui'
 import { useStore } from 'zustand/react'
+import { publicOrigin } from '../../app/origin'
 import { copyText } from '../../app/platform'
 import { showToast } from '../../app/toast'
 import { addContactLink } from './profileApi'
@@ -21,7 +22,7 @@ function tokenHex(name: string): string | undefined {
 export function ProfileQrCard() {
   const user = useStore(authStore, (state) => state.session?.user ?? null)
   const [image, setImage] = useState('')
-  const link = user ? addContactLink(globalThis.location?.origin ?? '', user.username) : ''
+  const link = user ? addContactLink(publicOrigin(), user.username) : ''
 
   useEffect(() => {
     if (!link) return

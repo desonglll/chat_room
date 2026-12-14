@@ -23,6 +23,7 @@ import type { ServerFrame } from '@tg/core'
 import { useStore } from 'zustand/react'
 import { apiClient } from '../../app/client'
 import { copyText } from '../../app/platform'
+import { publicOrigin } from '../../app/origin'
 import { showToast } from '../../app/toast'
 import { t } from '../../i18n/index'
 import { ChannelFooter } from '../channel/ChannelFooter'
@@ -147,7 +148,7 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
           () => showToast(t('w.ux.actionFailed'), 'error'),
         ),
       copyLink: (messageId) => {
-        const url = `${window.location.origin}/chat/${encodeURIComponent(chatId)}?message=${encodeURIComponent(messageId)}`
+        const url = `${publicOrigin()}/chat/${encodeURIComponent(chatId)}?message=${encodeURIComponent(messageId)}`
         void copyText(url).then(
           () => showToast(t('w.ux.linkCopied'), 'success'),
           () => showToast(t('w.ux.actionFailed'), 'error'),

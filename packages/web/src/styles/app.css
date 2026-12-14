@@ -1,4 +1,15 @@
-/* Base document chrome. The token layer supplies every value. */
+/* Base document chrome & mobile/Capacitor safe-area rules. The token layer supplies every value. */
+
+:root {
+  --tg-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --tg-safe-top: env(safe-area-inset-top, 0px);
+  --tg-safe-left: env(safe-area-inset-left, 0px);
+  --tg-safe-right: env(safe-area-inset-right, 0px);
+}
+
+:root[data-keyboard-open='true'] {
+  --tg-safe-bottom: 0px;
+}
 
 html,
 body {
@@ -35,4 +46,27 @@ body {
   display: block;
   fill: none;
   stroke: currentColor;
+}
+
+/* Native/mobile safe-area polish: zero double bottom gap when keyboard is open + landscape notch padding. */
+:root[data-keyboard-open='true'] .tg-compose,
+:root[data-keyboard-open='true'] .tg-selection {
+  padding-bottom: var(--tg-space-2);
+}
+
+.tg-chatlist__items,
+.tg-settings__body,
+.tg-chatinfo__body {
+  padding-bottom: var(--tg-safe-bottom);
+}
+
+@supports (padding-left: env(safe-area-inset-left)) {
+  .tg-chat__header,
+  .tg-chatlist__header,
+  .tg-settings__header,
+  .tg-chatinfo__bar,
+  .tg-mv__bar {
+    padding-left: max(var(--tg-space-3), var(--tg-safe-left));
+    padding-right: max(var(--tg-space-3), var(--tg-safe-right));
+  }
 }

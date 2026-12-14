@@ -37,8 +37,8 @@ impl AppState {
         let jobs = with_pool!(self, |pool| {
             sqlx::query_as(
                 "SELECT job.id, job.message_id, job.subscription_id, job.recipient_id, \
-                   subscription.endpoint, subscription.p256dh, subscription.auth, \
-                   subscription.detail_level, job.attempts \
+                   subscription.transport, subscription.endpoint, subscription.p256dh, \
+                   subscription.auth, subscription.detail_level, job.attempts \
                  FROM push_message_jobs AS job \
                  JOIN push_subscriptions AS subscription ON subscription.id = job.subscription_id \
                  WHERE job.claim_token = $1 ORDER BY job.created_at",

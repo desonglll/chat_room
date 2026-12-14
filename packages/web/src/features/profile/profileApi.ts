@@ -2,6 +2,7 @@
 import type { User } from '@tg/core'
 import { ApiError, authStore, lookupUserByUsername, selectToken } from '@tg/core'
 import { apiClient } from '../../app/client'
+import { browserFetch } from '../../app/platform'
 
 export interface AvatarHistoryEntry {
   id: string
@@ -47,7 +48,7 @@ export const profileApi = {
    */
   upload: async (
     file: Blob,
-    fetchImpl: (input: string, init: RequestInit) => Promise<Response> = (input, init) => fetch(input, init),
+    fetchImpl: (input: string, init: RequestInit) => Promise<Response> = browserFetch,
   ): Promise<User> => {
     const path = '/api/users/me/avatar'
     const form = new FormData()

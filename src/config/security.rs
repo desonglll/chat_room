@@ -15,10 +15,14 @@ pub(crate) fn is_exact_origin(origin: &str) -> bool {
     let Ok(uri) = origin.parse::<axum::http::Uri>() else {
         return false;
     };
-    let (Some(scheme @ ("http" | "https")), Some(authority)) = (uri.scheme_str(), uri.authority())
+    let (Some(scheme @ ("http" | "https" | "capacitor")), Some(authority)) =
+        (uri.scheme_str(), uri.authority())
     else {
         return false;
     };
+    if scheme == "capacitor" && !authority.as_str().eq_ignore_ascii_case("localhost") {
+        return false;
+    }
     origin == format!("{scheme}://{authority}")
 }
 
@@ -29,7 +33,9 @@ impl SecurityConfig {
             .iter()
             .any(|origin| !is_exact_origin(origin))
         {
-            bail!("security.cors_allowed_origins must contain exact http/https origins");
+            bail!(
+                "security.cors_allowed_origins must contain exact http/https or capacitor://localhost origins"
+            );
         }
         Ok(())
     }
@@ -40,9 +46,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_only_exact_http_origins() {
+    fn accepts_only_exact_http_and_capacitor_origins() {
         assert!(is_exact_origin("https://chat.example.com"));
         assert!(is_exact_origin("http://localhost:5173"));
+        assert!(is_exact_origin("https://localhost"));
+        assert!(is_exact_origin("capacitor://localhost"));
+        assert!(!is_exact_origin("capacitor://evil.example"));
+        assert!(!is_exact_origin("capacitor://localhost/path"));
         assert!(!is_exact_origin("*"));
         assert!(!is_exact_origin("https://chat.example.com/path"));
         assert!(!is_exact_origin("https://chat.example.com/"));

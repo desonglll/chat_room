@@ -9,6 +9,7 @@ pub mod ai_suggestions;
 pub mod ai_threads;
 mod api_doc;
 mod api_doc_tg;
+mod app_links;
 pub mod attachments;
 pub mod audit;
 pub mod backup;
@@ -84,7 +85,15 @@ pub fn build_app_with_web(state: Arc<AppState>, web_enabled: bool) -> Router {
     let chunk_body_limit = state.chunk_body_limit_bytes();
     let cors = security::cors_layer(&state.config.security);
     let mut app = routes::api_routes(multipart_body_limit, chunk_body_limit)
-        .route("/api-docs/openapi.json", get(api_doc::openapi_json));
+        .route("/api-docs/openapi.json", get(api_doc::openapi_json))
+        .route(
+            "/.well-known/apple-app-site-association",
+            get(app_links::apple_app_site_association),
+        )
+        .route(
+            "/.well-known/assetlinks.json",
+            get(app_links::android_asset_links),
+        );
     if web_enabled {
         app = app
             .route("/", get(web::index))

@@ -35,4 +35,31 @@ pub(super) fn apply(config: &mut AppConfig, value: &mut impl FnMut(&str) -> Opti
         &mut web_push.max_attempts,
         value("CHAT_ROOM_WEB_PUSH_MAX_ATTEMPTS"),
     );
+    // Native Android FCM HTTP v1
+    set_parsed(&mut web_push.fcm.enabled, value("CHAT_ROOM_FCM_ENABLED"));
+    set_string(
+        &mut web_push.fcm.project_id,
+        value("CHAT_ROOM_FCM_PROJECT_ID"),
+    );
+    set_string(
+        &mut web_push.fcm.client_email,
+        value("CHAT_ROOM_FCM_CLIENT_EMAIL"),
+    );
+    set_string(
+        &mut web_push.fcm.private_key,
+        value("CHAT_ROOM_FCM_PRIVATE_KEY"),
+    );
+    // Native iOS APNs HTTP/2
+    set_parsed(&mut web_push.apns.enabled, value("CHAT_ROOM_APNS_ENABLED"));
+    set_string(&mut web_push.apns.team_id, value("CHAT_ROOM_APNS_TEAM_ID"));
+    set_string(&mut web_push.apns.key_id, value("CHAT_ROOM_APNS_KEY_ID"));
+    set_string(
+        &mut web_push.apns.bundle_id,
+        value("CHAT_ROOM_APNS_BUNDLE_ID"),
+    );
+    set_string(
+        &mut web_push.apns.private_key,
+        value("CHAT_ROOM_APNS_PRIVATE_KEY"),
+    );
+    set_parsed(&mut web_push.apns.sandbox, value("CHAT_ROOM_APNS_SANDBOX"));
 }

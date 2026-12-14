@@ -24,7 +24,7 @@ pub(crate) trait PushSender: Send + Sync {
 }
 
 pub(crate) fn ensure_dispatcher(state: Arc<AppState>) {
-    if !state.web_push_config().enabled
+    if !state.web_push_config().any_enabled()
         || state.push_dispatcher_started.swap(true, Ordering::AcqRel)
     {
         return;

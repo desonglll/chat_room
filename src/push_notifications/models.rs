@@ -5,6 +5,72 @@ use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
+pub enum PushTransport {
+    #[default]
+    WebPush,
+    Fcm,
+    Apns,
+}
+
+impl PushTransport {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::WebPush => "web_push",
+            Self::Fcm => "fcm",
+            Self::Apns => "apns",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Self {
+        match value {
+            "fcm" => Self::Fcm,
+            "apns" => Self::Apns,
+            _ => Self::WebPush,
+        }
+    }
+
+    pub fn canonical_endpoint(self, token: &str) -> String {
+        match self {
+            Self::Fcm => format!("fcm:{token}"),
+            Self::Apns => format!("apns:{token}"),
+            Self::WebPush => token.to_owned(),
+        }
+    }
+
+    pub fn strip_prefix(self, endpoint: &str) -> &str {
+        match self {
+            Self::Fcm => endpoint.strip_prefix("fcm:").unwrap_or(endpoint),
+            Self::Apns => endpoint.strip_prefix("apns:").unwrap_or(endpoint),
+            Self::WebPush => endpoint,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct SaveNativePushSubscriptionRequest {
+    pub transport: PushTransport,
+    pub token: String,
+    #[serde(default)]
+    pub platform: Option<String>,
+    #[serde(default)]
+    pub detail_level: Option<PushDetailLevel>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdateNativePushSubscriptionRequest {
+    pub transport: PushTransport,
+    pub token: String,
+    pub detail_level: PushDetailLevel,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NativePushTokenRequest {
+    pub transport: PushTransport,
+    pub token: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum PushDetailLevel {
     #[default]
     Full,
@@ -110,6 +176,7 @@ pub(crate) struct ClaimedPushJob {
     pub notification_id: String,
     pub subscription_id: String,
     pub recipient_id: Uuid,
+    pub transport: String,
     pub endpoint: String,
     pub p256dh: String,
     pub auth: String,
@@ -123,6 +190,7 @@ pub(crate) struct ClaimedMessagePushJob {
     pub message_id: Uuid,
     pub subscription_id: String,
     pub recipient_id: Uuid,
+    pub transport: String,
     pub endpoint: String,
     pub p256dh: String,
     pub auth: String,
@@ -137,6 +205,7 @@ impl ClaimedMessagePushJob {
             notification_id: self.message_id.to_string(),
             subscription_id: self.subscription_id.clone(),
             recipient_id: self.recipient_id,
+            transport: self.transport.clone(),
             endpoint: self.endpoint.clone(),
             p256dh: self.p256dh.clone(),
             auth: self.auth.clone(),

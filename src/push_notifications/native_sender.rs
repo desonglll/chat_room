@@ -1,0 +1,287 @@
+//! Native push transport senders for Android (FCM HTTP v1) and iOS (APNs HTTP/2).
+
+use std::time::{Duration, Instant};
+
+use openssl::pkey::{PKey, Private};
+use serde_json::json;
+use tokio::sync::Mutex;
+
+use super::{
+    config::{ApnsPushConfig, FcmPushConfig},
+    delivery::PushSendOutcome,
+    jwt::{sign_es256_apns_jwt, sign_rs256_jwt},
+    models::PushPayload,
+};
+
+struct CachedToken {
+    token: String,
+    expires_at: Instant,
+}
+
+pub(crate) struct FcmSender {
+    client: reqwest::Client,
+    project_id: String,
+    client_email: String,
+    private_key: PKey<Private>,
+    oauth_cache: Mutex<Option<CachedToken>>,
+}
+
+impl FcmSender {
+    pub(crate) fn new(config: &FcmPushConfig, timeout_secs: u64) -> anyhow::Result<Self> {
+        let private_key = PKey::private_key_from_pem(config.private_key_pem().as_bytes())
+            .map_err(|err| anyhow::anyhow!("invalid FCM RSA private key PEM: {err}"))?;
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(timeout_secs))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        Ok(Self {
+            client,
+            project_id: config.project_id.trim().to_owned(),
+            client_email: config.client_email.trim().to_owned(),
+            private_key,
+            oauth_cache: Mutex::new(None),
+        })
+    }
+
+    async fn access_token(&self) -> anyhow::Result<String> {
+        let mut guard = self.oauth_cache.lock().await;
+        if let Some(cached) = guard.as_ref() {
+            if Instant::now() < cached.expires_at {
+                return Ok(cached.token.clone());
+            }
+        }
+        let assertion = sign_rs256_jwt(
+            &self.private_key,
+            &self.client_email,
+            "https://oauth2.googleapis.com/token",
+            "https://www.googleapis.com/auth/firebase.messaging",
+        )?;
+        let resp = self
+            .client
+            .post("https://oauth2.googleapis.com/token")
+            .form(&[
+                ("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"),
+                ("assertion", assertion.as_str()),
+            ])
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            anyhow::bail!("FCM OAuth2 token exchange failed: HTTP {}", resp.status());
+        }
+        let body: serde_json::Value = resp.json().await?;
+        let token = body["access_token"]
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("FCM OAuth2 response missing access_token"))?
+            .to_owned();
+        let ttl = body["expires_in"]
+            .as_u64()
+            .unwrap_or(3600)
+            .saturating_sub(120);
+        *guard = Some(CachedToken {
+            token: token.clone(),
+            expires_at: Instant::now() + Duration::from_secs(ttl.max(60)),
+        });
+        Ok(token)
+    }
+
+    pub(crate) async fn send(&self, device_token: &str, payload: &PushPayload) -> PushSendOutcome {
+        let Ok(access_token) = self.access_token().await else {
+            return PushSendOutcome::Retryable;
+        };
+        let url = format!(
+            "https://fcm.googleapis.com/v1/projects/{}/messages:send",
+            self.project_id
+        );
+        let channel_id = if payload.silent {
+            "messages_silent"
+        } else {
+            "messages_default"
+        };
+        let body = json!({
+            "message": {
+                "token": device_token,
+                "notification": {
+                    "title": payload.title,
+                    "body": payload.body.as_deref().unwrap_or(""),
+                },
+                "data": {
+                    "url": payload.url,
+                    "tag": payload.tag,
+                    "silent": if payload.silent { "1" } else { "0" },
+                },
+                "android": {
+                    "priority": "high",
+                    "collapse_key": payload.tag,
+                    "notification": {
+                        "tag": payload.tag,
+                        "channel_id": channel_id,
+                    }
+                }
+            }
+        });
+        match self
+            .client
+            .post(url)
+            .bearer_auth(access_token)
+            .json(&body)
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status().is_success() => PushSendOutcome::Delivered,
+            Ok(resp) => {
+                let status = resp.status();
+                let text = resp.text().await.unwrap_or_default();
+                classify_fcm_error(status, &text)
+            }
+            Err(_) => PushSendOutcome::Retryable,
+        }
+    }
+}
+
+pub(crate) struct ApnsSender {
+    client: reqwest::Client,
+    team_id: String,
+    key_id: String,
+    bundle_id: String,
+    base_url: &'static str,
+    private_key: PKey<Private>,
+    jwt_cache: Mutex<Option<CachedToken>>,
+}
+
+impl ApnsSender {
+    pub(crate) fn new(config: &ApnsPushConfig, timeout_secs: u64) -> anyhow::Result<Self> {
+        let private_key = PKey::private_key_from_pem(config.private_key_pem().as_bytes())
+            .map_err(|err| anyhow::anyhow!("invalid APNs P-256 private key PEM: {err}"))?;
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(timeout_secs))
+            .http2_prior_knowledge()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        let base_url = if config.sandbox {
+            "https://api.sandbox.push.apple.com"
+        } else {
+            "https://api.push.apple.com"
+        };
+        Ok(Self {
+            client,
+            team_id: config.team_id.trim().to_owned(),
+            key_id: config.key_id.trim().to_owned(),
+            bundle_id: config.bundle_id.trim().to_owned(),
+            base_url,
+            private_key,
+            jwt_cache: Mutex::new(None),
+        })
+    }
+
+    async fn provider_jwt(&self) -> anyhow::Result<String> {
+        let mut guard = self.jwt_cache.lock().await;
+        if let Some(cached) = guard.as_ref() {
+            if Instant::now() < cached.expires_at {
+                return Ok(cached.token.clone());
+            }
+        }
+        let token = sign_es256_apns_jwt(&self.private_key, &self.team_id, &self.key_id)?;
+        *guard = Some(CachedToken {
+            token: token.clone(),
+            expires_at: Instant::now() + Duration::from_secs(45 * 60),
+        });
+        Ok(token)
+    }
+
+    pub(crate) async fn send(&self, device_token: &str, payload: &PushPayload) -> PushSendOutcome {
+        let Ok(jwt) = self.provider_jwt().await else {
+            return PushSendOutcome::Retryable;
+        };
+        let url = format!("{}/3/device/{}", self.base_url, device_token);
+        let mut aps = json!({
+            "alert": {
+                "title": payload.title,
+                "body": payload.body.as_deref().unwrap_or(""),
+            },
+            "thread-id": payload.tag,
+            "mutable-content": 1,
+        });
+        if !payload.silent {
+            aps["sound"] = json!("default");
+        }
+        let body = json!({
+            "aps": aps,
+            "url": payload.url,
+            "tag": payload.tag,
+        });
+        match self
+            .client
+            .post(url)
+            .bearer_auth(jwt)
+            .header("apns-topic", &self.bundle_id)
+            .header("apns-push-type", "alert")
+            .header("apns-priority", "10")
+            .header("apns-collapse-id", &payload.tag)
+            .json(&body)
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status().is_success() => PushSendOutcome::Delivered,
+            Ok(resp) => {
+                let status = resp.status();
+                let text = resp.text().await.unwrap_or_default();
+                classify_apns_error(status, &text)
+            }
+            Err(_) => PushSendOutcome::Retryable,
+        }
+    }
+}
+
+pub(crate) fn classify_fcm_error(status: reqwest::StatusCode, body: &str) -> PushSendOutcome {
+    if status == reqwest::StatusCode::NOT_FOUND
+        || body.contains("UNREGISTERED")
+        || body.contains("INVALID_ARGUMENT")
+    {
+        PushSendOutcome::Expired
+    } else {
+        PushSendOutcome::Retryable
+    }
+}
+
+pub(crate) fn classify_apns_error(status: reqwest::StatusCode, body: &str) -> PushSendOutcome {
+    if status == reqwest::StatusCode::GONE
+        || (status == reqwest::StatusCode::BAD_REQUEST
+            && (body.contains("BadDeviceToken") || body.contains("Unregistered")))
+    {
+        PushSendOutcome::Expired
+    } else {
+        PushSendOutcome::Retryable
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_expired_vs_retryable_errors() {
+        assert_eq!(
+            classify_fcm_error(reqwest::StatusCode::NOT_FOUND, "UNREGISTERED"),
+            PushSendOutcome::Expired
+        );
+        assert_eq!(
+            classify_fcm_error(reqwest::StatusCode::SERVICE_UNAVAILABLE, "UNAVAILABLE"),
+            PushSendOutcome::Retryable
+        );
+        assert_eq!(
+            classify_apns_error(reqwest::StatusCode::GONE, r#"{"reason":"Unregistered"}"#),
+            PushSendOutcome::Expired
+        );
+        assert_eq!(
+            classify_apns_error(
+                reqwest::StatusCode::BAD_REQUEST,
+                r#"{"reason":"BadDeviceToken"}"#
+            ),
+            PushSendOutcome::Expired
+        );
+        assert_eq!(
+            classify_apns_error(reqwest::StatusCode::TOO_MANY_REQUESTS, ""),
+            PushSendOutcome::Retryable
+        );
+    }
+}

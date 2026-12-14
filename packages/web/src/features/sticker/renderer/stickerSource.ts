@@ -4,6 +4,8 @@
  * bytes already in memory (upload preview, cache).
  */
 
+import { isCrossOriginApi, resolveServerUrl } from '../../../app/origin'
+
 export type StickerSource = { url: string } | { bytes: Uint8Array; key?: string }
 
 const byteKeys = new WeakMap<Uint8Array, string>()
@@ -22,7 +24,7 @@ export function sourceKey(source: StickerSource): string {
 }
 
 export async function fetchStickerBytes(url: string): Promise<Uint8Array> {
-  const response = await fetch(url, { credentials: 'same-origin' })
+  const response = await fetch(resolveServerUrl(url), isCrossOriginApi() ? undefined : { credentials: 'same-origin' })
   if (!response.ok) throw new Error(`sticker fetch failed: ${response.status}`)
   return new Uint8Array(await response.arrayBuffer())
 }

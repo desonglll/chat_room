@@ -4,6 +4,7 @@
  * the trigger threshold, strictly yields to vertical scroll, and snaps back cleanly.
  */
 import { useCallback, useRef, type TouchEvent } from 'react'
+import { hapticImpact } from '../../app/native/haptics'
 
 const AXIS_LOCK_PX = 10
 const TRIGGER_PX = 48
@@ -75,7 +76,10 @@ export function useSwipeReply(onReply: (() => void) | undefined, disabled: boole
       if (!g || g.locked !== 'x') return
       const armed = commit && Math.abs(g.dx) >= TRIGGER_PX
       applyOffset(0, true)
-      if (armed) onReply?.()
+      if (armed) {
+        hapticImpact('LIGHT')
+        onReply?.()
+      }
     },
     [applyOffset, onReply],
   )

@@ -1,25 +1,66 @@
 /**
- * Browser implementations of `@tg/core`'s injected platform capabilities
- * (architecture.md §2). This file is the ONLY place the shell touches the
- * platform globals core is forbidden from naming; every feature imports these
- * adapters instead of reaching for `window` again.
+ * Browser & Capacitor implementations of `@tg/core`'s injected platform capabilities
+ * (architecture.md §2). Resolves relative `/api/...` & `/ws/...` URLs against `serverOrigin()`
+ * so bundled Capacitor apps (`capacitor://localhost`, `https://localhost`) talk seamlessly
+ * to the remote server while same-origin web hosting pays zero runtime overhead.
  */
 import type { CoreClock, CoreSocket, CoreSocketFactory, CoreStorage, FetchLike } from '@tg/core'
+import { isCrossOriginApi, resolveServerUrl, resolveSocketUrl } from './origin'
+import { getNativePlugin } from './native/detect'
+import type { CapacitorClipboardPlugin } from './native/types'
+
+const MEDIA_URL_KEYS = new Set([
+  'download_url',
+  'thumbnail_url',
+  'file_url',
+  'image_url',
+  'avatar_emoji',
+  'thumbnail_path',
+  'url',
+])
+
+function rewriteMediaPaths(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) value[i] = rewriteMediaPaths(value[i])
+    return value
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    for (const key of Object.keys(record)) {
+      const child = record[key]
+      if (typeof child === 'string' && MEDIA_URL_KEYS.has(key) && child.startsWith('/api/')) {
+        record[key] = resolveServerUrl(child)
+      } else if (child && typeof child === 'object') {
+        rewriteMediaPaths(child)
+      }
+    }
+  }
+  return value
+}
 
 /**
- * `window.fetch` invoked ON `window` — an unbound `fetch` reference throws an
- * Illegal invocation in browsers, and core deliberately ships no global default
- * (a React Native host injects its own). Written as a call-time wrapper rather
- * than `.bind` at module scope so importing this file (e.g. from a component
- * under `bun test`, where no `window` exists) stays side-effect free.
+ * `window.fetch` invoked ON `window`, resolving relative `/api/...` paths for Capacitor.
+ * When talking cross-origin, relative `/api/...` media URLs in JSON responses are rewritten
+ * to absolute server URLs so every `<img>`/`<video>`/`<audio>` works without per-site patches.
  */
-export const browserFetch: FetchLike = (path, init) => window.fetch(path, init)
+export const browserFetch: FetchLike = async (path, init) => {
+  const response = await window.fetch(resolveServerUrl(path), init)
+  if (!isCrossOriginApi()) return response
+  const contentType = response.headers.get('content-type') ?? ''
+  if (!contentType.includes('application/json')) return response
+  const rawJson = response.json.bind(response)
+  return new Proxy(response, {
+    get(target, prop, receiver) {
+      if (prop === 'json') {
+        return async () => rewriteMediaPaths(await rawJson())
+      }
+      const member = Reflect.get(target, prop, receiver)
+      return typeof member === 'function' ? member.bind(target) : member
+    },
+  })
+}
 
-/**
- * `localStorage` behind try/catch: in private windows or with storage disabled
- * every access can throw, and a shell that cannot persist a session should
- * still run — it just forgets on refresh.
- */
+/** `localStorage` behind try/catch so restricted windows still boot cleanly. */
 export const browserStorage: CoreStorage = {
   getItem(key) {
     try {
@@ -63,23 +104,30 @@ export const createBrowserSocket: CoreSocketFactory = (url) => {
   }
   ws.onopen = () => socket.onopen?.()
   ws.onmessage = (event) => {
-    if (typeof event.data === 'string') socket.onmessage?.(event.data)
+    if (typeof event.data !== 'string') return
+    if (isCrossOriginApi() && event.data.includes('"/api/')) {
+      try {
+        socket.onmessage?.(JSON.stringify(rewriteMediaPaths(JSON.parse(event.data))))
+        return
+      } catch {
+        // Fall through with original payload.
+      }
+    }
+    socket.onmessage?.(event.data)
   }
   ws.onclose = (event) => socket.onclose?.({ code: event.code, reason: event.reason })
   ws.onerror = () => socket.onerror?.()
   return socket
 }
 
-/** Same-origin `/ws/:room_id` URL (the frozen route parameter spelling). */
+/** `/ws/:room_id` URL (same-origin on Web, configured server origin on Capacitor). */
 export function chatSocketUrl(chatId: string): string {
-  const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws'
-  return `${scheme}://${window.location.host}/ws/${encodeURIComponent(chatId)}`
+  return resolveSocketUrl(`/ws/${encodeURIComponent(chatId)}`)
 }
 
-/** Same-origin `/ws/account` URL: cross-chat new-message events and unread snapshots. */
+/** `/ws/account` URL: cross-chat new-message events and unread snapshots. */
 export function accountSocketUrl(): string {
-  const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws'
-  return `${scheme}://${window.location.host}/ws/account`
+  return resolveSocketUrl('/ws/account')
 }
 
 /** Whether the page is on screen: a hidden tab must not advance read cursors. */
@@ -116,8 +164,17 @@ export function onPageActive(handler: () => void): () => void {
   }
 }
 
-/** Clipboard write; false when the browser refuses (insecure origin, permissions). */
+/** Clipboard write: uses Capacitor Clipboard natively on iOS/Android, Web Clipboard in browser. */
 export async function copyText(text: string): Promise<boolean> {
+  const nativeClipboard = getNativePlugin<CapacitorClipboardPlugin>('Clipboard')
+  if (nativeClipboard) {
+    try {
+      await nativeClipboard.write({ string: text })
+      return true
+    } catch {
+      // Fall through to Web Clipboard API.
+    }
+  }
   try {
     await navigator.clipboard.writeText(text)
     return true

@@ -11,6 +11,7 @@ use std::{io::ErrorKind, path::Path};
 use crate::{ai::AiConfig, push_notifications::WebPushConfig};
 
 mod admin;
+mod app_links;
 mod auth;
 mod backup;
 mod database;
@@ -28,6 +29,7 @@ mod tests;
 mod vector_store;
 
 pub use admin::AdminConfig;
+pub use app_links::AppLinksConfig;
 pub use auth::AuthConfig;
 pub use backup::{BackupConfig, BackupOssConfig, ResolvedBackupOss};
 pub use database::DatabaseConfig;
@@ -63,6 +65,7 @@ pub struct AppConfig {
     pub backup: BackupConfig,
     pub link_preview: LinkPreviewConfig,
     pub map: MapConfig,
+    pub app_links: AppLinksConfig,
 }
 
 impl AppConfig {
@@ -96,6 +99,7 @@ impl AppConfig {
         self.vector_store.validate()?;
         self.link_preview.validate()?;
         self.map.validate()?;
+        self.app_links.validate()?;
         Ok(self)
     }
 

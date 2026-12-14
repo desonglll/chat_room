@@ -1,11 +1,8 @@
 /** Copies a set's share link; resolves false when the clipboard is unavailable. */
+import { publicOrigin } from '../../../app/origin'
+import { copyText } from '../../../app/platform'
 import { stickerSetLink } from './setOrder'
 
 export async function copyStickerSetLink(shortName: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(stickerSetLink(window.location.origin, shortName))
-    return true
-  } catch {
-    return false
-  }
+  return copyText(stickerSetLink(publicOrigin(), shortName))
 }

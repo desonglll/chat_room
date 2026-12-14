@@ -89,8 +89,8 @@
 .tg-dialog--bottom .tg-dialog__surface {
   inset-inline: 0;
   inset-block-end: 0;
-  max-block-size: 90dvh;
-  padding-block-end: env(safe-area-inset-bottom);
+  max-block-size: calc(var(--tg-viewport-height, 100dvh) * 0.9);
+  padding-block-end: var(--tg-safe-bottom, env(safe-area-inset-bottom));
   border-start-start-radius: var(--tg-radius-sheet);
   border-start-end-radius: var(--tg-radius-sheet);
   --tg-ui-sheet-from: translateY(100%);
@@ -99,7 +99,7 @@
 .tg-dialog--top .tg-dialog__surface {
   inset-inline: 0;
   inset-block-start: 0;
-  max-block-size: 90dvh;
+  max-block-size: calc(var(--tg-viewport-height, 100dvh) * 0.9);
   padding-block-start: env(safe-area-inset-top);
   border-end-start-radius: var(--tg-radius-sheet);
   border-end-end-radius: var(--tg-radius-sheet);

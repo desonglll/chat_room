@@ -7,11 +7,12 @@ import { createStore } from 'zustand/vanilla'
 import type { Wallpaper, WallpaperWrite } from '@tg/core'
 import { authStore, createWallpapersApi, selectToken } from '@tg/core'
 import { apiClient } from '../../app/client'
+import { browserFetch } from '../../app/platform'
 
 export const wallpapersApi = createWallpapersApi(
   apiClient,
   () => selectToken(authStore.getState()) || null,
-  (input, init) => fetch(input, init),
+  browserFetch,
 )
 
 export interface WallpaperState {

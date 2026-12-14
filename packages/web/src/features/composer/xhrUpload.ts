@@ -6,6 +6,7 @@
  * Falls back cleanly to a `FetchLike` adapter in unit tests or non-browser hosts.
  */
 import type { FetchLike } from '@tg/core'
+import { resolveServerUrl } from '../../app/origin'
 
 export interface PutRequest {
   url: string
@@ -81,7 +82,7 @@ export function xhrPut(request: PutRequest): Promise<PutResult> {
 
     request.signal?.addEventListener('abort', onAbort, { once: true })
 
-    xhr.open(request.method || 'PUT', request.url, true)
+    xhr.open(request.method || 'PUT', resolveServerUrl(request.url), true)
     for (const [key, value] of Object.entries(request.headers ?? {})) {
       if (key.toLowerCase() !== 'content-length') {
         xhr.setRequestHeader(key, value)

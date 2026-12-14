@@ -5,6 +5,9 @@
 import { useState } from 'react'
 import { inviteLinkUrl } from '@tg/core'
 import { Button } from '@tg/ui'
+import { publicOrigin } from '../../app/origin'
+import { copyText } from '../../app/platform'
+import { shareContent } from '../../app/native/fileActions'
 import { t } from '../../i18n/index'
 
 export interface LinkShareBoxProps {
@@ -16,32 +19,17 @@ export interface LinkShareBoxProps {
   children?: React.ReactNode
 }
 
-function currentOrigin(): string {
-  return typeof window === 'undefined' ? '' : window.location.origin
-}
-
 export function LinkShareBox({ token, live, origin, children }: LinkShareBoxProps) {
-  const url = inviteLinkUrl(origin ?? currentOrigin(), token)
+  const url = inviteLinkUrl(origin ?? publicOrigin(), token)
   const [note, setNote] = useState<string | null>(null)
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url)
-      setNote(t('w.inviteLinks.3e1fac'))
-    } catch {
-      setNote(t('w.inviteLinks.7c71a9'))
-    }
+    const ok = await copyText(url)
+    setNote(ok ? t('w.inviteLinks.3e1fac') : t('w.inviteLinks.7c71a9'))
   }
   const share = async () => {
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title: t('w.inviteLinks.2b9bbf'), url })
-        return
-      } catch {
-        // Dismissed or unsupported target: fall back to copying.
-      }
-    }
-    await copy()
+    const shared = await shareContent({ title: t('w.inviteLinks.2b9bbf'), url })
+    if (!shared) await copy()
   }
 
   return (

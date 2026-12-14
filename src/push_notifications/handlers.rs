@@ -21,6 +21,8 @@ use crate::{state::SharedState, user_handlers::bearer_token};
 pub struct WebPushPublicConfig {
     enabled: bool,
     public_key: Option<String>,
+    fcm_enabled: bool,
+    apns_enabled: bool,
 }
 
 fn valid_endpoint(endpoint: &str, allowed_hosts: &[String]) -> bool {
@@ -72,6 +74,8 @@ pub async fn public_config(State(state): State<SharedState>) -> Json<WebPushPubl
     Json(WebPushPublicConfig {
         enabled: config.enabled,
         public_key: config.enabled.then(|| config.public_key.clone()),
+        fcm_enabled: config.fcm.enabled,
+        apns_enabled: config.apns.enabled,
     })
 }
 
@@ -190,13 +194,14 @@ pub async fn send_test_push(
     headers: HeaderMap,
     body: Option<Json<TestPushRequest>>,
 ) -> Result<Json<TestPushResponse>, StatusCode> {
-    if !state.web_push_config().enabled {
+    if !state.web_push_config().any_enabled() {
         return Err(StatusCode::NOT_FOUND);
     }
     let user_id = user_id(&state, &headers).await?;
     let endpoint = body.and_then(|Json(req)| req.endpoint);
     if let Some(ep) = endpoint.as_deref() {
-        if !valid_endpoint(ep, &state.web_push_config().allowed_endpoint_hosts) {
+        let valid_native = ep.starts_with("fcm:") || ep.starts_with("apns:");
+        if !valid_native && !valid_endpoint(ep, &state.web_push_config().allowed_endpoint_hosts) {
             return Err(StatusCode::BAD_REQUEST);
         }
     }

@@ -7,6 +7,7 @@ import { lazy, Suspense, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { authStore } from '@tg/core'
 import { useStore } from 'zustand/react'
+import { isNativeApp } from '../../app/native/detect'
 import type { MediaViewerActions } from '../mediaViewer'
 import { MediaViewer, mediaViewerStore } from '../mediaViewer'
 import { chatDialogsStore, requestDelete, requestForward } from './chatDialogStore'
@@ -31,6 +32,20 @@ export function ChatOverlays() {
       onForward: (item) => requestForward(viewerChatId(), [item.messageId]),
       onDelete: (item) => requestDelete(viewerChatId(), [item.messageId]),
       canDelete: (item) => item.senderId === viewerId,
+      ...(isNativeApp()
+        ? {
+            onDownload: (item) => {
+              void import('../../app/native/fileActions').then(({ saveOrDownloadFile }) =>
+                saveOrDownloadFile({
+                  url: item.url,
+                  fileName: item.fileName || `${item.messageId}.${item.kind === 'video' ? 'mp4' : 'jpg'}`,
+                  mimeType: item.mimeType,
+                  mediaKind: item.kind === 'video' ? 'video' : 'image',
+                }),
+              )
+            },
+          }
+        : {}),
       onJumpToMessage: (item) => {
         const chatId = viewerChatId()
         if (!chatId) return

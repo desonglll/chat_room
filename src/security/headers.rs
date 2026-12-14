@@ -1,8 +1,13 @@
+use std::time::Duration;
+
 use axum::{
     extract::{Request, State},
     http::{
-        header::{AUTHORIZATION, CONTENT_TYPE},
-        HeaderValue, Method,
+        header::{
+            ACCEPT_RANGES, AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE,
+            CONTENT_TYPE, ETAG, IF_NONE_MATCH, RANGE,
+        },
+        HeaderName, HeaderValue, Method,
     },
     middleware::Next,
     response::Response,
@@ -12,6 +17,8 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use crate::config::SecurityConfig;
 
 pub(crate) fn cors_layer(config: &SecurityConfig) -> CorsLayer {
+    let x_room_password = HeaderName::from_static("x-room-password");
+    let x_request_id = HeaderName::from_static("x-request-id");
     let layer = CorsLayer::new()
         .allow_methods([
             Method::GET,
@@ -21,7 +28,23 @@ pub(crate) fn cors_layer(config: &SecurityConfig) -> CorsLayer {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([AUTHORIZATION, CONTENT_TYPE]);
+        .allow_headers([
+            AUTHORIZATION,
+            CONTENT_TYPE,
+            RANGE,
+            IF_NONE_MATCH,
+            x_room_password,
+            x_request_id.clone(),
+        ])
+        .expose_headers([
+            ETAG,
+            CONTENT_RANGE,
+            ACCEPT_RANGES,
+            CONTENT_DISPOSITION,
+            CONTENT_LENGTH,
+            x_request_id,
+        ])
+        .max_age(Duration::from_secs(3600));
     if config.cors_allowed_origins.is_empty() {
         layer
     } else {

@@ -105,6 +105,12 @@ async fn handle_account_socket(mut socket: WebSocket, state: SharedState) {
         }
         tokio::select! {
             _ = refresh.tick() => {
+                // Keep mobile cellular NAT connections alive with a WebSocket Ping every ~20s.
+                if ticks > 0 && ticks.is_multiple_of(27)
+                    && socket.send(Message::Ping(Vec::new())).await.is_err()
+                {
+                    return;
+                }
                 match state.session_active(auth.token).await {
                     Ok(true) => {}
                     Ok(false) => {

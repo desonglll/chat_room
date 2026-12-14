@@ -10,16 +10,19 @@ use crate::state::AppState;
 pub mod config;
 pub mod delivery;
 pub mod handlers;
+mod jwt;
 mod message_jobs;
 mod models;
+pub mod native_handlers;
+mod native_sender;
 mod payload;
 mod sender;
 mod store;
 
-pub use config::WebPushConfig;
+pub use config::{ApnsPushConfig, FcmPushConfig, WebPushConfig};
 pub use models::{
     DeletePushSubscriptionRequest, PushDetailLevel, PushSubscriptionKeys, PushSubscriptionView,
-    SavePushSubscriptionRequest,
+    PushTransport, SavePushSubscriptionRequest,
 };
 
 pub(crate) use sender::ProductionPushSender;
@@ -36,6 +39,16 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route(
             "/api/push/subscriptions/inspect",
             post(handlers::inspect_subscription),
+        )
+        .route(
+            "/api/push/native/subscriptions",
+            post(native_handlers::save_native_subscription)
+                .patch(native_handlers::update_native_subscription)
+                .delete(native_handlers::delete_native_subscription),
+        )
+        .route(
+            "/api/push/native/subscriptions/inspect",
+            post(native_handlers::inspect_native_subscription),
         )
         .route("/api/push/test", post(handlers::send_test_push))
 }

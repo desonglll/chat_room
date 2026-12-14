@@ -704,6 +704,7 @@ dependencies = [
  "langchain-rust",
  "mime_guess",
  "opendal",
+ "openssl",
  "ratatui",
  "redis",
  "reqwest 0.12.28",

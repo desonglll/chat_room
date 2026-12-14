@@ -2,7 +2,8 @@ use chrono::{Duration, Utc};
 use uuid::Uuid;
 
 use super::models::{
-    ClaimedPushJob, PushDetailLevel, PushSubscriptionView, SavePushSubscriptionRequest,
+    ClaimedPushJob, PushDetailLevel, PushSubscriptionView, PushTransport,
+    SavePushSubscriptionRequest,
 };
 use crate::state::{with_pool, AppState};
 
@@ -37,6 +38,43 @@ impl AppState {
             .bind(&request.keys.auth)
             .bind(show_details)
             .bind(level.as_str())
+            .bind(now)
+            .fetch_optional(pool)
+            .await
+        })
+    }
+
+    pub(crate) async fn save_native_push_subscription(
+        &self,
+        user_id: Uuid,
+        transport: PushTransport,
+        token: &str,
+        platform: &str,
+        level: PushDetailLevel,
+    ) -> Result<Option<PushSubscriptionView>, sqlx::Error> {
+        let id = Uuid::new_v4().to_string();
+        let now = Utc::now();
+        let endpoint = transport.canonical_endpoint(token);
+        let show_details = level.shows_details();
+        with_pool!(self, |pool| {
+            sqlx::query_as(
+                "INSERT INTO push_subscriptions \
+                 (id, user_id, endpoint, p256dh, auth, show_details, detail_level, transport, device_platform, created_at, updated_at) \
+                 VALUES ($1, $2, $3, '', '', $4, $5, $6, $7, $8, $8) \
+                 ON CONFLICT(endpoint) DO UPDATE SET \
+                   user_id = excluded.user_id, show_details = excluded.show_details, \
+                   detail_level = excluded.detail_level, device_platform = excluded.device_platform, \
+                   updated_at = excluded.updated_at \
+                 WHERE push_subscriptions.transport = excluded.transport \
+                 RETURNING id, show_details, detail_level, created_at, updated_at",
+            )
+            .bind(id)
+            .bind(user_id)
+            .bind(&endpoint)
+            .bind(show_details)
+            .bind(level.as_str())
+            .bind(transport.as_str())
+            .bind(platform)
             .bind(now)
             .fetch_optional(pool)
             .await
@@ -93,7 +131,7 @@ impl AppState {
         with_pool!(self, |pool| {
             sqlx::query_as(
                 "SELECT id, id AS notification_id, id AS subscription_id, user_id AS recipient_id, \
-                   endpoint, p256dh, auth, detail_level, 0 AS attempts \
+                   transport, endpoint, p256dh, auth, detail_level, 0 AS attempts \
                  FROM push_subscriptions \
                  WHERE user_id = $1 AND ($2 IS NULL OR endpoint = $2) \
                  ORDER BY updated_at DESC",
@@ -146,8 +184,8 @@ impl AppState {
         let jobs = with_pool!(self, |pool| {
             sqlx::query_as(
                 "SELECT job.id, job.notification_id, job.subscription_id, \
-                   notification.recipient_id, subscription.endpoint, subscription.p256dh, \
-                   subscription.auth, subscription.detail_level, job.attempts \
+                   notification.recipient_id, subscription.transport, subscription.endpoint, \
+                   subscription.p256dh, subscription.auth, subscription.detail_level, job.attempts \
                  FROM push_delivery_jobs AS job \
                  JOIN notifications AS notification ON notification.id = job.notification_id \
                  JOIN push_subscriptions AS subscription ON subscription.id = job.subscription_id \

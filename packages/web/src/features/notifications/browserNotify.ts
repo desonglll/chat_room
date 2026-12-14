@@ -85,7 +85,7 @@ async function showOsNotification(title: string, body: string, url: string, tag:
     const n = new Notification(title, options)
     n.onclick = () => {
       window.focus()
-      if (url.startsWith('/')) window.history.pushState({}, '', url)
+      if (url.startsWith('/')) window.dispatchEvent(new CustomEvent('tg:navigate', { detail: url }))
       n.close()
     }
     return true
@@ -135,14 +135,18 @@ export async function sendLocalTestNotification(level: NotificationDetailLevel):
 }
 
 export function syncAppBadge(): void {
+  const conversations = chatListStore.getState().conversations
+  const total = conversations.reduce((sum, item) => sum + (item.is_locked ? 0 : item.unread_count), 0)
+  if (typeof window !== 'undefined' && 'Capacitor' in window) {
+    void import('../../app/native/echoNative').then(({ setNativeBadgeCount }) => void setNativeBadgeCount(total))
+    return
+  }
   if (typeof navigator === 'undefined') return
   const nav = navigator as Navigator & {
     setAppBadge?: (count?: number) => Promise<void>
     clearAppBadge?: () => Promise<void>
   }
   if (!nav.setAppBadge && !nav.clearAppBadge) return
-  const conversations = chatListStore.getState().conversations
-  const total = conversations.reduce((sum, item) => sum + (item.is_locked ? 0 : item.unread_count), 0)
   if (total > 0) void nav.setAppBadge?.(total).catch(() => undefined)
   else void nav.clearAppBadge?.().catch(() => undefined)
 }

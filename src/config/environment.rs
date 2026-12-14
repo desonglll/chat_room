@@ -251,6 +251,16 @@ fn apply_auth_and_security(config: &mut AppConfig, value: &mut impl FnMut(&str) 
         &mut config.security.trust_proxy_headers,
         value("CHAT_ROOM_TRUST_PROXY_HEADERS"),
     );
+    if let Some(app_ids) = value("CHAT_ROOM_APPLE_APP_IDS") {
+        config.app_links.apple_app_ids = comma_separated(&app_ids);
+    }
+    set_string(
+        &mut config.app_links.android_package_name,
+        value("CHAT_ROOM_ANDROID_APP_PACKAGE"),
+    );
+    if let Some(fps) = value("CHAT_ROOM_ANDROID_SHA256_CERT_FINGERPRINTS") {
+        config.app_links.android_sha256_cert_fingerprints = comma_separated(&fps);
+    }
 }
 
 /// Comma-separated lists replace the configured list wholesale, including with

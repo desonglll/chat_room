@@ -10,6 +10,7 @@ import type { MessageContentProps } from '../message'
 import { LocationMap } from './LocationMap'
 import { LocationSheetBody } from './LocationSheet'
 import { effectiveLocation, liveLocationStore } from './liveLocationStore'
+import './location.css'
 import { t } from '../../i18n/index'
 
 export function LocationContent({ message, ctx, metaSpacer }: MessageContentProps) {
