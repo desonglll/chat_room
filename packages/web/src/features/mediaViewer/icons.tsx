@@ -61,3 +61,24 @@ export const PlayGlyph = () => (
     <path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none" />
   </Glyph>
 )
+
+export const ZoomInGlyph = () => (
+  <Glyph>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="M11 8v6M8 11h6M16 16l4 4" />
+  </Glyph>
+)
+
+export const ZoomOutGlyph = () => (
+  <Glyph>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="M8 11h6M16 16l4 4" />
+  </Glyph>
+)
+
+export const LocateGlyph = () => (
+  <Glyph>
+    <path d="M4 12h4M16 12h4M12 4v4M12 16v4" />
+    <circle cx="12" cy="12" r="5" />
+  </Glyph>
+)

@@ -22,7 +22,7 @@ export interface MessageActionDeps {
   canDeleteAny?: boolean
   sendFrame(frame: ClientFrame): boolean
   dispatchMode(chatId: string, event: ComposerModeEvent): unknown
-  toggleSelected(messageId: string): void
+  toggleSelected(messageId: string, shiftKey?: boolean): void
   openMedia(attachmentId: string): void
   jumpTo(messageId: string): void
   requestDelete(messageIds: string[]): void
@@ -32,6 +32,9 @@ export interface MessageActionDeps {
   pinnedIds?: ReadonlySet<string>
   unpin?(messageId: string): void
   copy(text: string): void
+  copyLink?(messageId: string): void
+  retryMessage?(clientMessageId: string): void
+  dismissFailed?(clientMessageId: string): void
   /** TG-409: reply quoting the current text selection inside `content` (else a plain reply). */
   quote?(messageId: string, content: string): void
   /** TG-409: pick another chat to reply from. */
@@ -54,6 +57,11 @@ export function bindMessageActions(message: DisplayMessage, deps: MessageActionD
   const viewerReacted = (emoji: string) =>
     message.reactions.some((reaction) => reaction.emoji === emoji && reaction.user_ids.includes(deps.viewerId))
 
+  const failedClientId =
+    message.delivery_state === 'failed'
+      ? message.client_message_id || (id.startsWith('pending:') ? id.slice('pending:'.length) : '')
+      : ''
+
   return {
     onReply: () => deps.dispatchMode(deps.chatId, { type: 'reply', messageId: id }),
     onEdit:
@@ -68,7 +76,11 @@ export function bindMessageActions(message: DisplayMessage, deps: MessageActionD
     onPin: deps.canPin && server && !deps.pinnedIds?.has(id) ? () => deps.pin(id) : undefined,
     onUnpin: deps.canPin && server && deps.unpin && deps.pinnedIds?.has(id) ? () => deps.unpin?.(id) : undefined,
     onCopy: text.trim() !== '' ? () => deps.copy(text) : undefined,
-    onSelect: server ? () => ids.forEach((itemId) => deps.toggleSelected(itemId)) : undefined,
+    onCopyLink: server && deps.copyLink ? () => deps.copyLink?.(id) : undefined,
+    onSelect: server
+      ? (shiftKey?: boolean) =>
+          ids.forEach((itemId) => (shiftKey ? deps.toggleSelected(itemId, true) : deps.toggleSelected(itemId)))
+      : undefined,
     onOpenMedia: (attachmentId) => deps.openMedia(attachmentId),
     onJumpTo: (messageId) => deps.jumpTo(messageId),
     onQuote: deps.quote && server && text.trim() !== '' ? () => deps.quote?.(id, text) : undefined,
@@ -77,6 +89,8 @@ export function bindMessageActions(message: DisplayMessage, deps: MessageActionD
         ? () => deps.replyElsewhere?.({ messageId: id, sender: message.sender, text })
         : undefined,
     onOpenReplySource: deps.openChatAt ? (chatId, messageId) => deps.openChatAt?.(chatId, messageId) : undefined,
+    onRetry: failedClientId && deps.retryMessage ? () => deps.retryMessage?.(failedClientId) : undefined,
+    onDismissFailed: failedClientId && deps.dismissFailed ? () => deps.dismissFailed?.(failedClientId) : undefined,
   }
 }
 

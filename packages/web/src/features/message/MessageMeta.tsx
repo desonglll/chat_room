@@ -78,13 +78,35 @@ function DeliveryIcon({ delivery }: { delivery: DeliveryStatus }) {
   return <TickGlyph double={delivery === 'read'} />
 }
 
-function MetaInner({ parts, visible = false }: { parts: MetaParts; visible?: boolean }) {
+function MetaInner({
+  parts,
+  visible = false,
+  onRetry,
+}: {
+  parts: MetaParts
+  visible?: boolean
+  onRetry?: (() => void) | undefined
+}) {
   return (
     <>
       {parts.post ? <ChannelPostMeta post={parts.post} report={visible} /> : null}
       {parts.edited ? <span className="tg-bubble__edited">{t('w.message.c36776')}</span> : null}
       <time className="tg-bubble__time">{parts.time}</time>
-      {parts.delivery === null ? null : (
+      {parts.delivery === null ? null : visible && parts.delivery === 'failed' && onRetry ? (
+        <button
+          type="button"
+          className="tg-bubble__delivery tg-bubble__delivery--retry"
+          data-delivery={parts.delivery}
+          aria-label={t('w.ux.retrySend')}
+          title={t('w.ux.retrySend')}
+          onClick={(event) => {
+            event.stopPropagation()
+            onRetry()
+          }}
+        >
+          <DeliveryIcon delivery={parts.delivery} />
+        </button>
+      ) : (
         <span className="tg-bubble__delivery" data-delivery={parts.delivery}>
           <DeliveryIcon delivery={parts.delivery} />
         </span>
@@ -93,7 +115,17 @@ function MetaInner({ parts, visible = false }: { parts: MetaParts; visible?: boo
   )
 }
 
-export function MessageMeta({ parts, overlay, dateTime }: { parts: MetaParts; overlay: boolean; dateTime: string }) {
+export function MessageMeta({
+  parts,
+  overlay,
+  dateTime,
+  onRetry,
+}: {
+  parts: MetaParts
+  overlay: boolean
+  dateTime: string
+  onRetry?: (() => void) | undefined
+}) {
   return (
     <span
       className="tg-bubble__meta"
@@ -102,7 +134,7 @@ export function MessageMeta({ parts, overlay, dateTime }: { parts: MetaParts; ov
       aria-label={parts.label}
       title={dateTime}
     >
-      <MetaInner parts={parts} visible />
+      <MetaInner parts={parts} visible onRetry={onRetry} />
     </span>
   )
 }

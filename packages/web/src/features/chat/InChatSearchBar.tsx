@@ -1,17 +1,51 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { authStore, searchChatMessages, selectToken } from '@tg/core'
 import type { StoredMessage } from '@tg/core'
-import { IconButton } from '@tg/ui'
+import { IconButton, Spinner } from '@tg/ui'
 import { useStore } from 'zustand/react'
 import { apiClient } from '../../app/client'
 import { t } from '../../i18n/index'
+import { jumpInChat } from './chatJumpBus'
 import { inChatSearchStore } from './inChatSearchStore'
+
+function ChevronSvg({ up }: { up?: boolean }) {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={up ? 'M18 15l-6-6-6 6' : 'M6 9l6 6 6-6'} />
+    </svg>
+  )
+}
+
+function CloseSvg() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M6 6l12 12M18 6 6 18" />
+    </svg>
+  )
+}
 
 export function InChatSearchBar({ chatId }: { chatId: string }) {
   const openChatId = useStore(inChatSearchStore, (state) => state.openChatId)
   const token = useStore(authStore, selectToken)
-  const navigate = useNavigate()
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<StoredMessage[]>([])
   const [index, setIndex] = useState(0)
@@ -24,6 +58,7 @@ export function InChatSearchBar({ chatId }: { chatId: string }) {
   useEffect(() => {
     if (!open) return
     setQuery('')
+    inChatSearchStore.getState().setQuery('')
     setResults([])
     setIndex(0)
     setSearched(false)
@@ -33,6 +68,7 @@ export function InChatSearchBar({ chatId }: { chatId: string }) {
   useEffect(() => {
     if (!open || !token) return
     const trimmed = query.trim()
+    inChatSearchStore.getState().setQuery(trimmed)
     if (!trimmed) {
       setResults([])
       setSearched(false)
@@ -48,11 +84,7 @@ export function InChatSearchBar({ chatId }: { chatId: string }) {
           setResults(items)
           setIndex(0)
           setSearched(true)
-          if (items[0]) {
-            void navigate(`/chat/${encodeURIComponent(chatId)}?message=${encodeURIComponent(items[0].id)}`, {
-              replace: true,
-            })
-          }
+          if (items[0]) jumpInChat(chatId, items[0].id)
         })
         .catch(() => {
           if (!cancelled) {
@@ -63,12 +95,12 @@ export function InChatSearchBar({ chatId }: { chatId: string }) {
         .finally(() => {
           if (!cancelled) setLoading(false)
         })
-    }, 260)
+    }, 240)
     return () => {
       cancelled = true
       globalThis.clearTimeout(timer)
     }
-  }, [open, token, chatId, query, navigate])
+  }, [open, token, chatId, query])
 
   if (!open) return null
 
@@ -77,58 +109,53 @@ export function InChatSearchBar({ chatId }: { chatId: string }) {
     const next = (index + delta + results.length) % results.length
     setIndex(next)
     const item = results[next]
-    if (item) {
-      void navigate(`/chat/${encodeURIComponent(chatId)}?message=${encodeURIComponent(item.id)}`, { replace: true })
-    }
+    if (item) jumpInChat(chatId, item.id)
   }
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: '8px',
-        padding: '6px 12px',
-        background: 'var(--tg-surface)',
-        borderBottom: '1px solid var(--tg-divider)',
-      }}
-    >
+    <div className="tg-inchat-search" role="search" aria-label={t('w.ux.searchInChat')}>
       <input
         ref={inputRef}
         type="search"
+        className="tg-inchat-search__input"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') inChatSearchStore.getState().close()
-          else if (e.key === 'Enter') step(e.shiftKey ? -1 : 1)
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            inChatSearchStore.getState().close()
+          } else if (e.key === 'Enter') {
+            e.preventDefault()
+            step(e.shiftKey ? -1 : 1)
+          }
         }}
         placeholder={t('w.ux.searchPlaceholder')}
         aria-label={t('w.ux.searchInChat')}
-        style={{
-          flex: 1,
-          minWidth: 0,
-          border: '1px solid var(--tg-divider)',
-          borderRadius: '8px',
-          padding: '6px 10px',
-          background: 'var(--tg-surface-muted, var(--tg-surface-hover))',
-          color: 'inherit',
-          font: 'inherit',
-        }}
       />
       {loading ? (
-        <span style={{ fontSize: '12px', color: 'var(--tg-text-secondary)' }}>…</span>
+        <Spinner size="sm" label={t('w.ux.searchInChat')} />
       ) : searched ? (
-        <span style={{ fontSize: '12px', color: 'var(--tg-text-secondary)', whiteSpace: 'nowrap' }}>
-          {results.length === 0
-            ? t('w.ux.searchEmpty')
-            : t('w.ux.searchCount', { current: index + 1, total: results.length })}
+        <span className="tg-inchat-search__count" aria-live="polite">
+          {results.length === 0 ? t('w.ux.searchEmpty') : t('w.ux.searchCount', index + 1, results.length)}
         </span>
       ) : null}
-      <IconButton label="Previous" variant="plain" size="sm" disabled={results.length < 2} onClick={() => step(1)}>
-        ↑
+      <IconButton
+        label={t('w.ux.prevMatch')}
+        variant="plain"
+        size="sm"
+        disabled={results.length < 2}
+        onClick={() => step(1)}
+      >
+        <ChevronSvg up />
       </IconButton>
-      <IconButton label="Next" variant="plain" size="sm" disabled={results.length < 2} onClick={() => step(-1)}>
-        ↓
+      <IconButton
+        label={t('w.ux.nextMatch')}
+        variant="plain"
+        size="sm"
+        disabled={results.length < 2}
+        onClick={() => step(-1)}
+      >
+        <ChevronSvg />
       </IconButton>
       <IconButton
         label={t('w.ux.close')}
@@ -136,7 +163,7 @@ export function InChatSearchBar({ chatId }: { chatId: string }) {
         size="sm"
         onClick={() => inChatSearchStore.getState().close()}
       >
-        ✕
+        <CloseSvg />
       </IconButton>
     </div>
   )

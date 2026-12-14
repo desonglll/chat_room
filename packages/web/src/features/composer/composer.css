@@ -134,6 +134,22 @@
   border-inline-start: var(--tg-space-0-5) solid var(--tg-accent);
 }
 
+.tg-compose__bar-text--interactive {
+  border-block: 0;
+  border-inline-end: 0;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  border-radius: var(--tg-radius-sm);
+  padding-block: var(--tg-space-0-5);
+  transition: background-color var(--tg-transition-fade);
+}
+
+.tg-compose__bar-text--interactive:hover {
+  background: var(--tg-surface-hover);
+}
+
 .tg-compose__bar-title {
   color: var(--tg-accent);
   font-size: var(--tg-type-meta-size);

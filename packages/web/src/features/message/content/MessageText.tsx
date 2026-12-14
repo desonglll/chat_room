@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { useStore } from 'zustand/react'
+import { inChatSearchStore } from '../../chat/inChatSearchStore'
 import { renderFormattedText } from './formatText'
 
 /**
@@ -15,9 +17,10 @@ export function MessageText({
   metaSpacer: ReactNode
   className?: string | undefined
 }) {
+  const highlight = useStore(inChatSearchStore, (state) => (state.openChatId ? state.query : ''))
   return (
     <div className={className === undefined ? 'tg-bubble__text' : `tg-bubble__text ${className}`} dir="auto">
-      {renderFormattedText(text)}
+      {renderFormattedText(text, highlight)}
       {metaSpacer}
     </div>
   )

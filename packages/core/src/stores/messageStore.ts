@@ -44,6 +44,8 @@ export interface MessageState {
   applyBroadcast(chatId: string, incoming: BroadcastMessage, motion: MessageMotion): string
   appendOptimistic(chatId: string, input: Omit<Parameters<typeof createOptimisticMessage>[0], 'messages'>): void
   markDelivery(chatId: string, clientMessageId: string, state: 'sending' | 'failed'): void
+  /** Remove an optimistic (`pending:<clientMessageId>`) row dismissed by the user. */
+  removeOptimistic(chatId: string, clientMessageId: string): void
   applyEdit(chatId: string, frame: Extract<ServerFrame, { type: 'message_edited' }>): void
   applyRecall(chatId: string, frame: Extract<ServerFrame, { type: 'message_recalled' }>): void
   /** TG-405: drop messages deleted for everyone (auto-delete). */
@@ -106,6 +108,18 @@ export const createMessageStore = () =>
           ...timeline,
           messages: updateDeliveryState(timeline.messages, clientMessageId, state),
         })),
+      removeOptimistic: (chatId, clientMessageId) =>
+        update(chatId, (timeline) => {
+          const pendingId = `pending:${clientMessageId}`
+          return {
+            ...timeline,
+            messages: timeline.messages.filter(
+              (message) =>
+                message.type !== 'broadcast' ||
+                (message.client_message_id !== clientMessageId && message.message_id !== pendingId),
+            ),
+          }
+        }),
       applyEdit: (chatId, frame) =>
         update(chatId, (timeline) => ({
           ...timeline,

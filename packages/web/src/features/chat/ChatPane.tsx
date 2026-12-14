@@ -67,7 +67,7 @@ export interface ChatPaneTopic {
 
 export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) {
   const { chatId = '' } = useParams()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const chat = useStore(chatListStore, selectChatById(chatId))
   const row = useStore(chatListStore, (state) => state.conversations.find((entry) => entry.room_id === chatId))
   const direct = row?.kind === 'direct'
@@ -78,7 +78,7 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
   const slowMode = useSlowMode(chatId, currentUserId)
   const navigate = useNavigate()
   const session = useChatSession(chatId, { topic: topic?.mode ?? null, onFrame: topic?.onFrame })
-  const { connection, sendable, sendFrame } = session
+  const { connection, sendable, sendFrame, setAtBottom, retryMessage, dismissFailed, reconnect } = session
   const selection = useMessageSelection(chatId)
   const { selected, toggle: toggleSelected, clear: clearSelection } = selection
 
@@ -146,6 +146,17 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
           () => showToast(t('w.ux.copied'), 'success'),
           () => showToast(t('w.ux.actionFailed'), 'error'),
         ),
+      copyLink: (messageId) => {
+        const url = `${window.location.origin}/chat/${encodeURIComponent(chatId)}?message=${encodeURIComponent(messageId)}`
+        void copyText(url).then(
+          () => showToast(t('w.ux.linkCopied'), 'success'),
+          () => showToast(t('w.ux.actionFailed'), 'error'),
+        )
+      },
+      retryMessage: (clientMessageId) => {
+        if (!retryMessage(clientMessageId)) showToast(t('w.ux.sendFailedToast'), 'error')
+      },
+      dismissFailed,
       quote: (messageId, content) => {
         // TG-409: the selection must be a slice of this message; a JS string index is the
         // UTF-16 offset the server expects. Without one this is a plain reply.
@@ -161,7 +172,18 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
       openChatAt: (target, messageId) =>
         void navigate(`/chat/${encodeURIComponent(target)}?message=${encodeURIComponent(messageId)}`),
     }),
-    [chatId, currentUserId, canPin, sendFrame, toggleSelected, navigate, pinnedIds],
+    [
+      chatId,
+      currentUserId,
+      canPin,
+      canDeleteAny,
+      sendFrame,
+      toggleSelected,
+      navigate,
+      pinnedIds,
+      retryMessage,
+      dismissFailed,
+    ],
   )
   const renderMessage = useMemo(
     () => createChatRenderer({ deps, peerReadAt, selectionMode, groupIdentity }),
@@ -176,10 +198,35 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
     return ordered.length === selected.size ? ordered : [...selected]
   }, [chatId, selected])
 
+  const selectedText = useCallback(() => {
+    return selectTimeline(chatId)(messageStore.getState())
+      .messages.flatMap((row) =>
+        row.type === 'broadcast' &&
+        selected.has(row.message_id) &&
+        row.content.trim() !== '' &&
+        row.recalled_at === null
+          ? [row.content]
+          : [],
+      )
+      .join('\n')
+  }, [chatId, selected])
+
+  const clearTargetParam = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('message')) return prev
+        const next = new URLSearchParams(prev)
+        next.delete('message')
+        return next
+      },
+      { replace: true },
+    )
+  }, [setSearchParams])
+
   if (isLocked) {
     return (
       <div className="tg-chat">
-        {topic ? topic.header : <ChatHeader chatId={chatId} connection={connection} />}
+        {topic ? topic.header : <ChatHeader chatId={chatId} connection={connection} onReconnect={reconnect} />}
         <Suspense fallback={null}>
           <GroupLockScreen chatId={chatId} chat={chat} row={row} />
         </Suspense>
@@ -189,7 +236,7 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
 
   return (
     <div className="tg-chat">
-      {topic ? topic.header : <ChatHeader chatId={chatId} connection={connection} />}
+      {topic ? topic.header : <ChatHeader chatId={chatId} connection={connection} onReconnect={reconnect} />}
       {searchOpen ? (
         <Suspense fallback={null}>
           <InChatSearchBar chatId={chatId} />
@@ -204,12 +251,26 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
         renderMessage={renderMessage}
         selectedMessageIds={selected}
         targetMessageId={searchParams.get('message')?.trim() ?? ''}
+        onTargetConsumed={clearTargetParam}
+        onAtBottomChange={setAtBottom}
         {...(topic ? { api: topic.listApi } : {})}
       />
       {selectionMode ? (
         <SelectionBar
           count={selected.size}
           canDelete={selectionDeletable}
+          canCopy={selectedText() !== ''}
+          onCopy={() => {
+            const text = selectedText()
+            if (!text) return
+            void copyText(text).then(
+              () => {
+                showToast(t('w.ux.copied'), 'success')
+                clearSelection()
+              },
+              () => showToast(t('w.ux.actionFailed'), 'error'),
+            )
+          }}
           onForward={() => {
             requestForward(chatId, selectedIds())
             clearSelection()
@@ -234,6 +295,7 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
             members={presence.participants}
             session={session}
             canSend={sendable && slowMode.wait === 0}
+            canEdit={sendable}
           />
         </>
       )}

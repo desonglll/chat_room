@@ -76,6 +76,11 @@ function ChatBubble({
         }
       : undefined
   const media = kind?.leadingMedia ?? false
+  const canReply = facts.delivered && !recalled ? actions.onReply : undefined
+  const chosenReactions =
+    viewerId === undefined || reactions.length === 0
+      ? undefined
+      : new Set(reactions.filter((r) => r.user_ids.includes(viewerId)).map((r) => r.emoji))
 
   return (
     <MessageRow
@@ -86,7 +91,8 @@ function ChatBubble({
       menuItems={items}
       onSelect={actions.onSelect}
       onReact={onReact}
-      onReply={actions.onReply}
+      chosenReactions={chosenReactions}
+      onReply={canReply}
       sentAt={message.timestamp}
     >
       <BubbleFrame
@@ -114,16 +120,17 @@ function ChatBubble({
             metaSpacer={layout.metaMode === 'reactions' ? spacer : null}
           />
         )}
-        <MessageMeta parts={parts} overlay={layout.metaMode === 'overlay'} dateTime={message.timestamp} />
+        <MessageMeta
+          parts={parts}
+          overlay={layout.metaMode === 'overlay'}
+          dateTime={message.timestamp}
+          onRetry={actions.onRetry}
+        />
       </BubbleFrame>
       {/* TG-203: a channel post's comments entry, under the bubble. */}
       {message.comments === undefined ? null : <PostCommentsEntry message={message} />}
       {selectionMode ? null : (
-        <HoverActions
-          items={items}
-          onReply={facts.delivered && !recalled ? actions.onReply : undefined}
-          onReact={onReact}
-        />
+        <HoverActions items={items} onReply={canReply} onReact={onReact} chosenReactions={chosenReactions} />
       )}
     </MessageRow>
   )

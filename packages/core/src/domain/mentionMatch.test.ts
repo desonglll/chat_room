@@ -13,6 +13,8 @@ const members = [
 describe('findMentionQuery', () => {
   test('finds the token between @ and the caret', () => {
     expect(findMentionQuery('hi @al', 6)).toEqual({ start: 3, end: 6, query: 'al' })
+    expect(findMentionQuery('请@al', 4)).toEqual({ start: 1, end: 4, query: 'al' })
+    expect(findMentionQuery('(@al', 4)).toEqual({ start: 1, end: 4, query: 'al' })
     expect(findMentionQuery('@', 1)).toEqual({ start: 0, end: 1, query: '' })
     expect(findMentionQuery('@bo there', 3)).toEqual({ start: 0, end: 3, query: 'bo' })
   })

@@ -121,6 +121,43 @@
   pointer-events: none;
 }
 
+.tg-mlist__bottom-loader {
+  position: absolute;
+  bottom: var(--tg-space-3);
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.tg-mlist__unread {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--tg-space-3);
+  padding: var(--tg-space-2) var(--tg-space-4);
+  margin-block: var(--tg-space-1);
+}
+
+.tg-mlist__unread::before,
+.tg-mlist__unread::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--tg-accent-soft);
+}
+
+.tg-mlist__unread-label {
+  padding: var(--tg-space-0-5) var(--tg-space-3);
+  border-radius: var(--tg-radius-pill);
+  background: var(--tg-accent-soft);
+  color: var(--tg-accent);
+  font-size: var(--tg-type-label-size);
+  line-height: var(--tg-type-label-line);
+  font-weight: var(--tg-weight-medium);
+  white-space: nowrap;
+}
+
 .tg-mlist__notice {
   position: absolute;
   bottom: var(--tg-space-4);
@@ -162,6 +199,10 @@
   opacity: 1;
   transform: none;
   pointer-events: auto;
+}
+
+.tg-mlist__fab[data-returning] {
+  color: var(--tg-accent);
 }
 
 .tg-mlist__fab:hover {

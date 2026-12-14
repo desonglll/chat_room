@@ -52,6 +52,8 @@ export function createMessageListController(options: MessageListControllerOption
   let disposed = false
   let highlightTimer: unknown = null
   let scrollSeq = 0
+  let jumpSeq = 0
+  let olderFailedUntil = 0
 
   const get = () => store.getState()
   const set = (patch: Partial<MessageListState>) => {
@@ -88,7 +90,7 @@ export function createMessageListController(options: MessageListControllerOption
     const state = get()
     const detached = state.mode === 'detached'
     const hasMore = detached ? state.detachedHasOlder : state.olderHasMore
-    if (state.loadingOlder || !hasMore) return
+    if (state.loadingOlder || !hasMore || Date.now() < olderFailedUntil) return
     const loaded = current()
     const cursor = oldestCursor(loaded.all)
     if (!cursor) {
@@ -101,6 +103,7 @@ export function createMessageListController(options: MessageListControllerOption
     try {
       ;[page] = await Promise.all([api.loadOlder(cursor, OLDER_PAGE_SIZE), options.afterPaint?.()])
     } catch {
+      olderFailedUntil = Date.now() + 2_000
       set({ loadingOlder: false, notice: loadFailedNotice() })
       return
     }
@@ -186,7 +189,12 @@ export function createMessageListController(options: MessageListControllerOption
    */
   async function jumpTo(messageId: string, anchor: ReturnAnchor | null): Promise<void> {
     if (!messageId) return
-    if (anchor) set({ returnAnchor: anchor, notice: '' })
+    const myJump = ++jumpSeq
+    if (anchor) {
+      const prevStack = get().returnStack
+      const nextStack = prevStack.length >= 8 ? [...prevStack.slice(-7), anchor] : [...prevStack, anchor]
+      set({ returnAnchor: anchor, returnStack: nextStack, notice: '' })
+    }
     const loaded = rowIndexOf(current(), messageId)
     if (loaded >= 0) {
       requestScroll({ index: loaded, align: 'center' }, true)
@@ -199,10 +207,10 @@ export function createMessageListController(options: MessageListControllerOption
     try {
       context = await api.loadAround(messageId, CONTEXT_WINDOW_SIZE)
     } catch {
-      set({ jumping: false, notice: loadFailedNotice() })
+      if (myJump === jumpSeq) set({ jumping: false, notice: loadFailedNotice() })
       return
     }
-    if (disposed) return
+    if (disposed || myJump !== jumpSeq) return
     if (get().viewKey !== viewKey) return set({ jumping: false })
     const { targetIndex, reachedStart, reachedEnd } = splitContextWindow(context, messageId, CONTEXT_WINDOW_SIZE)
     if (targetIndex < 0) {
@@ -212,7 +220,7 @@ export function createMessageListController(options: MessageListControllerOption
     const state = get()
     const liveIds = broadcastIds(getLive())
     const joinsLive = overlapsLive(context, liveIds) || overlapsLive(context, broadcastIds(state.older)) || reachedEnd
-    if (state.mode === 'live' && joinsLive) {
+    if (joinsLive) {
       const before = current()
       setPreservingAnchor({ ...joinIntoLive(context, reachedStart), jumping: false }, before)
     } else if (state.mode === 'detached' && overlapsLive(context, broadcastIds(state.detached))) {
@@ -221,6 +229,7 @@ export function createMessageListController(options: MessageListControllerOption
       setPreservingAnchor({
         detached: merged.messages,
         detachedHasOlder: extendsBack ? !reachedStart : state.detachedHasOlder,
+        detachedHasNewer: !reachedEnd,
         jumping: false,
       })
     } else {
@@ -254,7 +263,7 @@ export function createMessageListController(options: MessageListControllerOption
   /** Leave a detached window (if any) and show the newest message. */
   function goToLatest(): void {
     const state = get()
-    set({ returnAnchor: null })
+    set({ returnAnchor: null, returnStack: [] })
     if (state.mode === 'detached') {
       set({
         mode: 'live',
@@ -273,15 +282,18 @@ export function createMessageListController(options: MessageListControllerOption
     requestScroll({ index: 'LAST', align: 'end' }, true)
   }
 
-  /** "Back to where you were": restore the anchor captured before the last jump. */
+  /** "Back to where you were": pop and restore the anchor captured before the last jump. */
   async function returnToAnchor(): Promise<void> {
-    const anchor = get().returnAnchor
+    const stack = get().returnStack
+    const anchor = stack[stack.length - 1] ?? get().returnAnchor
     if (!anchor) return
+    const remaining = stack.slice(0, -1)
+    const nextTop = remaining[remaining.length - 1] ?? null
     if (anchor.atBottom) {
       goToLatest()
       return
     }
-    set({ returnAnchor: null })
+    set({ returnAnchor: nextTop, returnStack: remaining })
     const state = get()
     const location = (index: number): ScrollLocation => ({ index, align: 'start', offset: -anchor.offsetPx })
     if (state.mode === 'live') {
@@ -318,11 +330,10 @@ export function createMessageListController(options: MessageListControllerOption
     jumpTo,
     goToLatest,
     returnToAnchor,
+    clearReturnAnchors: () => {
+      if (get().returnAnchor !== null || get().returnStack.length > 0) set({ returnAnchor: null, returnStack: [] })
+    },
     dismissNotice: () => set({ notice: '' }),
-    /**
-     * Stop applying late responses. Reversible via `resume()` because React StrictMode
-     * (dev) unmounts and remounts effects on the SAME memoized controller.
-     */
     dispose() {
       disposed = true
       if (highlightTimer !== null) timers.clearTimeout(highlightTimer)

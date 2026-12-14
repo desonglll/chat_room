@@ -15,11 +15,12 @@ import { adminStore, checkAdmin } from '../admin/adminApi'
 import { notificationsStore } from '../notifications/notificationsStore'
 import { promptInstall, pwaStore } from '../../app/pwa'
 import { apiClient } from '../../app/client'
+import { showToast } from '../../app/toast'
 import { openSettings } from '../settings/shell/settingsNavigation'
 import { browserStorage } from '../../app/platform'
 import { signOut } from '../../app/session'
 import { ArchivableChatRow } from './ArchivableChatRow'
-import { setChatArchived, setChatMuted, setChatPinned } from './archiveActions'
+import { createChatListRowActions } from './archiveActions'
 import { archiveTitle, ArchiveRow } from './ArchiveRow'
 import type { ArchiveRowMode } from './archiveRowMode'
 import { readArchiveRowMode, writeArchiveRowMode } from './archiveRowMode'
@@ -131,16 +132,20 @@ export function ChatListPane({ collapsed = false, inert = false, onToggleCollaps
     writeArchiveRowMode(browserStorage, mode)
   }
   const [aliasTarget, setAliasTarget] = useState<{ roomId: string; alias: string } | null>(null)
-
-  const toggleArchive = (chatId: string, archived: boolean) => {
-    void setChatArchived({ client: apiClient, token, store: chatListStore }, chatId, !archived)
-  }
-  const togglePin = (chatId: string, pinned: boolean) => {
-    void setChatPinned({ client: apiClient, token, store: chatListStore }, chatId, !pinned)
-  }
-  const toggleMute = (chatId: string, muted: boolean) => {
-    void setChatMuted({ client: apiClient, token, store: chatListStore }, chatId, !muted)
-  }
+  const { toggleArchive, togglePin, toggleMute } = createChatListRowActions(
+    { client: apiClient, token, store: chatListStore },
+    showToast,
+    {
+      failed: t('w.ux.actionFailed'),
+      archived: t('w.ux.archivedToast'),
+      unarchived: t('w.ux.unarchivedToast'),
+      undo: t('w.ux.undo'),
+      pinned: t('w.ux.pinnedChatToast'),
+      unpinned: t('w.ux.unpinnedChatToast'),
+      muted: t('w.ux.mutedChatToast'),
+      unmuted: t('w.ux.unmutedChatToast'),
+    },
+  )
 
   const openChat = (chatId: string, event: MouseEvent<HTMLAnchorElement>) => {
     if (!isPlainClick(event)) return

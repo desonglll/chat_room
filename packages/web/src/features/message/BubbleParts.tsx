@@ -5,6 +5,7 @@
 import type { ReactNode } from 'react'
 import { useState } from 'react'
 import type { ForwardedFrom, MessageReaction, ReplyPreview } from '@tg/core'
+import { presenceStore, uiStore } from '@tg/core'
 import { t } from '../../i18n/index'
 import { isFreshOwnReaction } from './reactionIntent'
 
@@ -81,6 +82,16 @@ export function ReplyQuote({
   )
 }
 
+function reactorNames(userIds: readonly string[]): string {
+  const activeChat = uiStore.getState().activeChatId
+  const participants = activeChat ? (presenceStore.getState().chats[activeChat]?.participants ?? []) : []
+  if (participants.length === 0) return ''
+  const byId = new Map(participants.map((p) => [p.user_id, p.username]))
+  const names = userIds.map((id) => byId.get(id)).filter((n): n is string => Boolean(n))
+  if (names.length === 0) return ''
+  return names.length <= 5 ? names.join(', ') : `${names.slice(0, 5).join(', ')} +${names.length - 5}`
+}
+
 export function ReactionRow({
   messageId,
   reactions,
@@ -102,6 +113,7 @@ export function ReactionRow({
           key={reaction.emoji}
           emoji={reaction.emoji}
           count={reaction.user_ids.length}
+          title={reactorNames(reaction.user_ids)}
           chosen={viewerId !== undefined && reaction.user_ids.includes(viewerId)}
           fresh={isFreshOwnReaction(messageId, reaction.emoji)}
           onReact={onReact}
@@ -120,12 +132,14 @@ export function ReactionRow({
 function ReactionChip({
   emoji,
   count,
+  title,
   chosen,
   fresh,
   onReact,
 }: {
   emoji: string
   count: number
+  title: string
   chosen: boolean
   fresh: boolean
   onReact?: ((emoji: string) => void) | undefined
@@ -143,6 +157,7 @@ function ReactionChip({
       className="tg-bubble__reaction"
       aria-pressed={chosen}
       aria-label={t('w.message.0cb2c5', emoji, count)}
+      title={title ? `${emoji} ${title}` : undefined}
       disabled={onReact === undefined}
       data-burst={burst > 0 ? '' : undefined}
       onClick={(event) => {

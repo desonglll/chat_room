@@ -50,6 +50,7 @@ export function formatShortcut(event: FormatShortcutEvent): FormatKind | null {
   if (key === 'b') return 'bold'
   if (key === 'i') return 'italic'
   if (key === 'u') return 'underline'
+  if (key === 'e') return 'code'
   if (key === 'k') return 'link'
   return null
 }
@@ -86,9 +87,25 @@ function toggleWrap(text: string, raw: TextSelection, open: string, close: strin
 function formatCode(text: string, selection: TextSelection): FormattedText {
   const inner = text.slice(selection.start, selection.end)
   if (!inner.includes('\n')) return toggleWrap(text, selection, '`', '`')
-  // A multi-line selection becomes a fenced block on its own lines.
+  // Unwrap if already fenced around or inside the selection.
   const before = text.slice(0, selection.start)
   const after = text.slice(selection.end)
+  if (before.endsWith('```\n') && after.startsWith('\n```')) {
+    const trimmedBefore = before.slice(0, -4)
+    const trimmedAfter = after.slice(4)
+    return {
+      text: trimmedBefore + inner + trimmedAfter,
+      selection: { start: trimmedBefore.length, end: trimmedBefore.length + inner.length },
+    }
+  }
+  if (inner.startsWith('```\n') && inner.endsWith('\n```')) {
+    const unwrapped = inner.slice(4, -4)
+    return {
+      text: before + unwrapped + after,
+      selection: { start: selection.start, end: selection.start + unwrapped.length },
+    }
+  }
+  // A multi-line selection becomes a fenced block on its own lines.
   const open = `${before && !before.endsWith('\n') ? '\n' : ''}\`\`\`\n`
   const close = `\n\`\`\`${after && !after.startsWith('\n') ? '\n' : ''}`
   const start = before.length + open.length

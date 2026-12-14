@@ -24,6 +24,7 @@ import { takeDismissal } from '../linkPreview/linkPreviewStore'
 import { createEntityDraft } from '../customEmoji/useEntityDraft'
 import type { PickedCustomEmoji } from '../customEmoji/CustomEmojiGrid'
 import { EMPTY_DRAFT, editIsDirty, selectComposerMode, uploadChatAction } from '@tg/core'
+import { MAX_MESSAGE_CHARS } from '../chat/chatSessionTypes'
 
 /** The slice of the chat session the composer needs. */
 export interface ComposerSessionApi {
@@ -38,7 +39,7 @@ export interface ComposerSessionApi {
   sendFrame(frame: ClientFrame): boolean
 }
 
-export type SubmitOutcome = 'sent' | 'edited' | 'unchanged' | 'forwarded' | 'empty' | 'offline'
+export type SubmitOutcome = 'sent' | 'edited' | 'unchanged' | 'forwarded' | 'empty' | 'offline' | 'too_long'
 
 export interface ComposerControllerDeps {
   chatId: string
@@ -107,6 +108,7 @@ export function createComposerController(deps: ComposerControllerDeps): Composer
     const forwarding = mode().forward
     const { text: content, entities } = entityDraft.forSend(text)
     if (!content && !forwarding) return 'empty'
+    if (content && [...content].length > MAX_MESSAGE_CHARS) return 'too_long'
     let outcome: SubmitOutcome = 'forwarded'
     if (content) {
       // Telegram order: the comment first, then the forwarded messages under it.
@@ -119,6 +121,7 @@ export function createComposerController(deps: ComposerControllerDeps): Composer
       }
       const sent = Object.keys(options).length ? session.sendMessage(content, options) : session.sendMessage(content)
       outcome = sent ? 'sent' : 'offline'
+      if (!sent) return 'offline'
     }
     if (forwarding) void deps.forward(forwarding.messageIds, chatId).catch(() => undefined)
     entityDraft.reset()
@@ -156,7 +159,9 @@ export function createComposerController(deps: ComposerControllerDeps): Composer
         composer.getState().dispatchMode(chatId, { type: 'sent' })
         return 'unchanged'
       }
-      const sent = session.sendFrame({ type: 'edit', message_id: edit.messageId, content: edit.text.trim() })
+      const trimmed = edit.text.trim()
+      if ([...trimmed].length > MAX_MESSAGE_CHARS) return 'too_long'
+      const sent = session.sendFrame({ type: 'edit', message_id: edit.messageId, content: trimmed })
       if (!sent) return 'offline'
       composer.getState().dispatchMode(chatId, { type: 'sent' })
       return 'edited'

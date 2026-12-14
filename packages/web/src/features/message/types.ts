@@ -30,8 +30,10 @@ export interface MessageActions {
   /** TG-901: set instead of `onPin` when the message is already pinned. */
   onUnpin?: (() => void) | undefined
   onCopy?: (() => void) | undefined
+  /** Copy a shareable deep link (`/chat/:id?message=:msgId`) for this message. */
+  onCopyLink?: (() => void) | undefined
   /** Toggle this message's selection; the first call enters selection mode. */
-  onSelect?: (() => void) | undefined
+  onSelect?: ((shiftKey?: boolean) => void) | undefined
   onOpenMedia?: ((attachmentId: string) => void) | undefined
   /** Scroll to and highlight another message (reply quote click). */
   onJumpTo?: ((messageId: string) => void) | undefined
@@ -41,6 +43,10 @@ export interface MessageActions {
   onReplyElsewhere?: (() => void) | undefined
   /** TG-409: open the source of a cross-chat reply (the viewer may lack access). */
   onOpenReplySource?: ((chatId: string, messageId: string) => void) | undefined
+  /** Retry sending a failed optimistic message. */
+  onRetry?: (() => void) | undefined
+  /** Remove a failed optimistic message from the timeline. */
+  onDismissFailed?: (() => void) | undefined
 }
 
 /**

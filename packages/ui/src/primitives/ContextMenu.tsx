@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -91,6 +92,8 @@ export function ContextMenu({
     setHolding(false)
   }, [])
 
+  useEffect(() => cancelHold, [cancelHold])
+
   const onContextMenu = (event: ReactMouseEvent<HTMLSpanElement>) => {
     if (disabled || items.length === 0) return
     event.preventDefault()
@@ -156,7 +159,6 @@ export function ContextMenu({
         items={items}
         placement="bottom-start"
         aria-label={ariaLabel}
-        triggerRef={region}
         header={header}
       />
     </span>

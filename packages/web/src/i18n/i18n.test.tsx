@@ -18,6 +18,9 @@ describe('TG-510 web catalogs', () => {
     for (const [key, message] of Object.entries(zh)) {
       expect(en[key], key).toBeDefined()
       expect(slots(en[key]), key).toBe(slots(message))
+      // Runtime only interpolates positional {0}, {1} slots — reject named {foo} placeholders.
+      expect(JSON.stringify(message).match(/\{[a-zA-Z_]\w*\}/g), key).toBeNull()
+      expect(JSON.stringify(en[key]).match(/\{[a-zA-Z_]\w*\}/g), key).toBeNull()
     }
     expect(Object.keys(en).sort()).toEqual(Object.keys(zh).sort())
     expect(catalogKeys('en').length).toBeGreaterThanOrEqual(Object.keys(en).length)

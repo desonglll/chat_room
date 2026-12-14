@@ -5,6 +5,7 @@
 import { createStore } from 'zustand/vanilla'
 import { authStore, selectToken } from '@tg/core'
 import { apiClient } from '../../../app/client'
+import { registerSignOutCleanup } from '../../../app/session'
 import { listPins } from './pinnedApi'
 import type { PinEntry } from './pinnedModel'
 import { toPinEntries } from './pinnedModel'
@@ -14,6 +15,8 @@ export interface PinnedState {
 }
 
 export const pinnedStore = createStore<PinnedState>()(() => ({ byChat: {} }))
+
+registerSignOutCleanup(() => pinnedStore.setState({ byChat: {} }))
 
 const EMPTY: PinEntry[] = []
 export const selectPins = (chatId: string) => (state: PinnedState) => state.byChat[chatId] ?? EMPTY

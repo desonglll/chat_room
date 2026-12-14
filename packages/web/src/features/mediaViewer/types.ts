@@ -18,6 +18,8 @@ export interface MediaViewerActions {
   onDelete?: ((item: MediaItem) => Promise<boolean> | boolean) | undefined
   /** Whether the viewer may offer delete for `item`; defaults to true when `onDelete` is set. */
   canDelete?: ((item: MediaItem) => boolean) | undefined
+  /** Jump to `item.messageId` in the chat and close the viewer. */
+  onJumpToMessage?: ((item: MediaItem) => void) | undefined
 }
 
 export interface MediaViewerProps {

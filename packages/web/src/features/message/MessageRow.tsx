@@ -7,7 +7,9 @@ import type { ReactNode } from 'react'
 import { useState } from 'react'
 import { Avatar, Checkbox, ContextMenu, type MenuItem } from '@tg/ui'
 import type { MessageRenderContext } from './types'
+import { ReplyGlyph } from './icons'
 import { QuickReactionStrip } from './QuickReactionStrip'
+import { useSwipeReply } from './useSwipeReply'
 import { t } from '../../i18n/index'
 
 /** A message younger than this when its row mounts arrived live and rises in (TG-108). */
@@ -25,6 +27,9 @@ export interface RowAvatar {
   emoji: string
 }
 
+const DOUBLE_CLICK_IGNORE =
+  'a, button, input, textarea, audio, video, pre, code, [role="button"], .tg-bubble__reactions'
+
 export function MessageRow({
   ctx,
   selectionMode,
@@ -33,6 +38,7 @@ export function MessageRow({
   menuItems,
   onSelect,
   onReact,
+  chosenReactions,
   onReply,
   sentAt,
   children,
@@ -42,9 +48,10 @@ export function MessageRow({
   reserveAvatar: boolean
   avatar: RowAvatar
   menuItems: readonly MenuItem[]
-  onSelect?: (() => void) | undefined
+  onSelect?: ((shiftKey?: boolean) => void) | undefined
   /** TG-901: when set, the context menu opens with a quick-reaction strip. */
   onReact?: ((emoji: string) => void) | undefined
+  chosenReactions?: ReadonlySet<string> | undefined
   onReply?: (() => void) | undefined
   /** The message's timestamp; omitted for a local upload, which is always fresh. */
   sentAt?: string | undefined
@@ -54,6 +61,7 @@ export function MessageRow({
   const [fresh] = useState(() => isFreshMessage(sentAt, Date.now()))
   const selectable = selectionMode && onSelect !== undefined
   const avatarColumn = !ctx.isOutgoing && (reserveAvatar || ctx.showAvatar)
+  const swipe = useSwipeReply(onReply, selectionMode)
 
   return (
     <div
@@ -64,14 +72,16 @@ export function MessageRow({
       data-highlighted={ctx.highlighted ? '' : undefined}
       data-fresh={fresh ? '' : undefined}
       data-selection-mode={selectionMode ? '' : undefined}
-      onClick={selectable ? onSelect : undefined}
+      onClick={selectable ? (event) => onSelect(event.shiftKey) : undefined}
       onDoubleClick={(event) => {
         if (selectionMode || !onReply) return
-        if (event.target instanceof HTMLElement && event.target.closest('a, button, input, textarea, audio, video')) {
+        if (event.target instanceof HTMLElement && event.target.closest(DOUBLE_CLICK_IGNORE)) {
           return
         }
+        globalThis.getSelection?.()?.removeAllRanges()
         onReply()
       }}
+      {...swipe.touchProps}
     >
       {selectionMode ? (
         <span className="tg-message__check" onClick={(event) => event.stopPropagation()}>
@@ -79,7 +89,7 @@ export function MessageRow({
             shape="round"
             checked={ctx.selected}
             disabled={onSelect === undefined}
-            onCheckedChange={() => onSelect?.()}
+            onCheckedChange={() => onSelect?.(false)}
             aria-label={ctx.selected ? t('w.message.c1c53d') : t('w.message.2b0443')}
           />
         </span>
@@ -101,6 +111,7 @@ export function MessageRow({
             ? undefined
             : (close) => (
                 <QuickReactionStrip
+                  chosen={chosenReactions}
                   onPick={(emoji) => {
                     close()
                     onReact(emoji)
@@ -109,8 +120,15 @@ export function MessageRow({
               )
         }
       >
-        <div className="tg-message__column">{children}</div>
+        <div ref={swipe.columnRef} className="tg-message__column">
+          {children}
+        </div>
       </ContextMenu>
+      {!selectionMode && onReply ? (
+        <span ref={swipe.indicatorRef} className="tg-message__swipe-reply" aria-hidden="true">
+          <ReplyGlyph />
+        </span>
+      ) : null}
     </div>
   )
 }

@@ -11,7 +11,7 @@ import { createAlbumCollapser, rowMessageIds } from '../album/albumCollapse'
 export const FIRST_ITEM_INDEX_BASE = 10_000_000
 export const OLDER_PAGE_SIZE = 50
 export const CONTEXT_WINDOW_SIZE = 100
-export const HIGHLIGHT_MS = 1_600
+export const HIGHLIGHT_MS = 2_000
 
 export interface MessageListApi {
   /** Messages older than (and possibly including) `beforeId`, any order. */
@@ -58,6 +58,7 @@ export interface MessageListState {
   scrollRequest: ScrollRequest | null
   highlightedId: string
   returnAnchor: ReturnAnchor | null
+  returnStack: ReturnAnchor[]
   /** Live timeline length when the list detached; newer live rows count as unread. */
   detachedLiveMark: number
   notice: string
@@ -116,6 +117,7 @@ export const initialMessageListState = (): MessageListState => ({
   scrollRequest: null,
   highlightedId: '',
   returnAnchor: null,
+  returnStack: [],
   detachedLiveMark: 0,
   notice: '',
 })

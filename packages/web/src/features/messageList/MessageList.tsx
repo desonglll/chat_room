@@ -15,34 +15,29 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ListRange, VirtuosoHandle } from 'react-virtuoso'
 import { Virtuoso } from 'react-virtuoso'
 import type { DisplayMessage } from '@tg/core'
-import {
-  chatListStore,
-  countUnreadBelow,
-  localDayKey,
-  messageKey,
-  messageStore,
-  selectChatById,
-  selectTimeline,
-} from '@tg/core'
+import { chatListStore, localDayKey, messageKey, messageStore, selectChatById, selectTimeline } from '@tg/core'
 import { useStore } from 'zustand/react'
 import { Spinner, usePrefersReducedMotion } from '@tg/ui'
+import { registerChatJumper } from '../chat/chatJumpBus'
 import { dayLabel } from './dayLabel'
 import { renderDefaultMessage } from './DefaultMessage'
 import { MessageListActionsContext } from './messageListActions'
 import type { MessageListApi } from './messageListController'
-import { FloatingDate, JumpNotice, ScrollButton, TopLoader } from './MessageListOverlays'
+import { BottomLoader, FloatingDate, JumpNotice, ScrollButton, TopLoader } from './MessageListOverlays'
 import { MessageRow } from './MessageRow'
 import type { RenderMessage } from './renderContract'
 import { usePrependAnchor } from './usePrependAnchor'
 import { usePrependOverscan } from './usePrependOverscan'
 import { captureAnchor, useMessageListController } from './useMessageListController'
+import { useVisibleRowTracking } from './useVisibleRowTracking'
+import { countUnseenIncoming } from './viewportBounds'
 import { t } from '../../i18n/index'
 
 export const PREFETCH_ROWS = 20
 /** Median row height of a text message; Virtuoso's estimate before measuring. */
 export const ESTIMATED_ROW_HEIGHT = 56
 const DATE_PILL_LINGER_MS = 1_000
-const AT_BOTTOM_THRESHOLD_PX = 64
+const AT_BOTTOM_THRESHOLD_PX = 120
 const SMOOTH_SCROLL_MAX_ROWS = 40
 const EMPTY_SELECTION: ReadonlySet<string> = new Set()
 
@@ -53,6 +48,10 @@ export interface MessageListProps {
   selectedMessageIds?: ReadonlySet<string>
   /** Deep-link target (`?message=`): jumps whenever it changes to a non-empty id. */
   targetMessageId?: string
+  /** Called after `targetMessageId` has been acted on so the host can clear `?message=`. */
+  onTargetConsumed?: (() => void) | undefined
+  /** Reports bottom-of-live-list state so `chatSession` only marks read when truly at bottom. */
+  onAtBottomChange?: ((atBottom: boolean) => void) | undefined
   /** Test/benchmark injection; defaults to the chat's REST history endpoints. */
   api?: MessageListApi
 }
@@ -63,6 +62,8 @@ export function MessageList({
   renderMessage = renderDefaultMessage,
   selectedMessageIds = EMPTY_SELECTION,
   targetMessageId = '',
+  onTargetConsumed,
+  onAtBottomChange,
   api,
 }: MessageListProps) {
   const timeline = useStore(messageStore, selectTimeline(chatId))
@@ -81,12 +82,11 @@ export function MessageList({
   const virtuosoRef = useRef<VirtuosoHandle>(null)
   const scrollerRef = anchorGuard.scroller
   const rangeRef = useRef<ListRange>({ startIndex: 0, endIndex: 0 })
+  const atBottomRef = useRef(true)
   const [atBottom, setAtBottom] = useState(true)
-  const [topIndex, setTopIndex] = useState(-1)
-  const [seenKey, setSeenKey] = useState('')
   const [scrolling, setScrolling] = useState(false)
+  const lastOwnKeyRef = useRef('')
   const lingerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const seenAbsoluteRef = useRef(-1)
 
   const { all, hidden } = view
   const totalCount = all.length - hidden
@@ -95,10 +95,29 @@ export function MessageList({
   const at = useCallback((absolute: number) => absolute - firstItemIndex + hidden, [firstItemIndex, hidden])
   const today = localDayKey(Date.now())
 
+  const { topRowKey, seenKey, seenTimeRef, unreadDividerId, initialMountLocation, syncVisibleBounds, markSeenMessage } =
+    useVisibleRowTracking({
+      chatId,
+      currentUserId,
+      historyReady: timeline.historyReady,
+      liveMessages: timeline.messages,
+      readCursors: timeline.readCursors,
+      view,
+      totalCount,
+      viewKey: state.viewKey,
+      targetMessageId,
+      initialLocation: state.initialLocation,
+      scrollerRef,
+      atBottomRef,
+      pinAt: anchorGuard.pinAt,
+    })
+
   // A jump request from the controller (in-list target, return, go-to-latest).
   useEffect(() => {
     const request = state.scrollRequest
     if (!request) return
+    if (request.index === 'LAST') anchorGuard.stickToBottom(true)
+    else anchorGuard.stickToBottom(false)
     const range = rangeRef.current
     const target = request.index === 'LAST' ? totalCount - 1 : request.index
     const distance = Math.abs(target + firstItemIndex - (range.startIndex + range.endIndex) / 2)
@@ -109,20 +128,28 @@ export function MessageList({
       behavior: smooth ? 'smooth' : 'auto',
       ...(request.offset !== undefined ? { offset: request.offset } : {}),
     })
-    // Only a new request (seq) scrolls; later renders must not re-apply it.
   }, [state.scrollRequest?.seq])
 
-  // Deep links: jump once per distinct target, as soon as history has arrived.
+  // Deep links: jump once per distinct target, as soon as history has arrived, then clear `?message=`.
   useEffect(() => {
-    if (targetMessageId && timeline.historyReady) void controller.jumpTo(targetMessageId, null)
-  }, [targetMessageId, timeline.historyReady, controller])
+    if (!targetMessageId || !timeline.historyReady) return
+    void controller.jumpTo(targetMessageId, captureAnchor(scrollerRef.current, atBottomRef.current))
+    onTargetConsumed?.()
+  }, [targetMessageId, timeline.historyReady, controller, onTargetConsumed, scrollerRef])
 
-  // Sending while reading a detached window returns to the present, like Telegram.
+  // Own send (optimistic text OR HTTP media/sticker/voice/poll/forward): always follow to bottom.
   const lastLive = timeline.messages[timeline.messages.length - 1]
-  const ownPending = lastLive?.type === 'broadcast' && lastLive.delivery_state === 'sending'
+  const lastLiveKey = lastLive ? messageKey(lastLive) : ''
+  const isOwnNewSend =
+    lastLive?.type === 'broadcast' &&
+    lastLive.sender_id === currentUserId &&
+    (lastLive.delivery_state === 'sending' || lastLive.motion === 'outgoing')
   useEffect(() => {
-    if (ownPending && state.mode === 'detached') controller.goToLatest()
-  }, [ownPending, lastLive, state.mode, controller])
+    if (!isOwnNewSend || !lastLiveKey || lastLiveKey === lastOwnKeyRef.current) return
+    lastOwnKeyRef.current = lastLiveKey
+    anchorGuard.stickToBottom(true)
+    if (state.mode === 'detached' || !atBottomRef.current) controller.goToLatest()
+  }, [isOwnNewSend, lastLiveKey, state.mode, controller, anchorGuard])
 
   useEffect(
     () => () => {
@@ -131,50 +158,39 @@ export function MessageList({
     [],
   )
 
-  // Seen tracking is per mounted view: absolute indices are only stable within one viewKey.
-  useEffect(() => {
-    seenAbsoluteRef.current = -1
-    setSeenKey('')
-    setTopIndex(-1)
-  }, [state.viewKey])
-
-  // Leaving the bottom of the live list: everything down to the last row has been seen,
-  // including rows Virtuoso's range report never reached. (Done in the event handler, not
-  // an effect: an effect here re-renders once per replayed frame and trips React's
-  // nested-update limit during a 100-frame history replay.)
   const lastMessage = all[all.length - 1]
   const handleAtBottom = useCallback(
     (value: boolean) => {
+      atBottomRef.current = value
       setAtBottom(value)
-      if (value || state.mode !== 'live' || !lastMessage) return
-      seenAbsoluteRef.current = firstItemIndex + totalCount - 1
-      setSeenKey(messageKey(lastMessage))
+      anchorGuard.stickToBottom(value && state.mode === 'live')
+      onAtBottomChange?.(value && state.mode === 'live')
+      if (value && state.mode === 'live') {
+        controller.clearReturnAnchors()
+        return
+      }
+      if (!value && state.mode === 'live') markSeenMessage(lastMessage)
     },
-    [state.mode, lastMessage, firstItemIndex, totalCount],
+    [state.mode, lastMessage, anchorGuard, onAtBottomChange, controller, markSeenMessage],
   )
 
   const jumpToMessage = useCallback(
-    (messageId: string) => void controller.jumpTo(messageId, captureAnchor(scrollerRef.current, atBottom)),
-    [controller, atBottom],
+    (messageId: string) => void controller.jumpTo(messageId, captureAnchor(scrollerRef.current, atBottomRef.current)),
+    [controller, scrollerRef],
   )
+  useEffect(() => registerChatJumper(chatId, jumpToMessage), [chatId, jumpToMessage])
   const actions = useMemo(() => ({ jumpToMessage }), [jumpToMessage])
 
   const handleRange = useCallback(
     (range: ListRange) => {
       rangeRef.current = range
-      setTopIndex(range.startIndex)
-      // Older pages only after the socket's history replay: its cursor must be final.
       if (timeline.historyReady && range.startIndex - firstItemIndex < PREFETCH_ROWS) void controller.loadOlder()
       if (state.mode === 'detached' && firstItemIndex + totalCount - 1 - range.endIndex < PREFETCH_ROWS) {
         void controller.loadNewer()
       }
-      // Absolute indices survive prepends, so "furthest row seen" is a plain max.
-      const bottomMessage = all[at(range.endIndex)]
-      if (!bottomMessage || range.endIndex <= seenAbsoluteRef.current) return
-      seenAbsoluteRef.current = range.endIndex
-      setSeenKey(messageKey(bottomMessage))
+      syncVisibleBounds()
     },
-    [all, at, controller, firstItemIndex, state.mode, totalCount, timeline.historyReady],
+    [controller, firstItemIndex, state.mode, totalCount, timeline.historyReady, syncVisibleBounds],
   )
 
   const handleScrolling = useCallback((active: boolean) => {
@@ -187,14 +203,14 @@ export function MessageList({
     (isAtBottom: boolean) => {
       if (state.mode !== 'live') return false
       const last = timeline.messages[timeline.messages.length - 1]
-      // Only a live arrival animates; replayed/caught-up rows (motion 'none') come in bursts
-      // that a smooth scroll cannot keep up with, which would silently drop the follow.
       const motion = last && last.type !== 'upload' ? last.motion : undefined
       const animated = !reducedMotion && motion !== undefined && motion !== 'none'
       const smooth = animated ? 'smooth' : 'auto'
       const ownSend =
-        last?.type === 'broadcast' && last.sender_id === currentUserId && last.delivery_state === 'sending'
-      if (ownSend) return isAtBottom ? smooth : 'auto'
+        last?.type === 'broadcast' &&
+        last.sender_id === currentUserId &&
+        (last.delivery_state === 'sending' || last.motion === 'outgoing')
+      if (ownSend) return smooth
       return isAtBottom ? smooth : false
     },
     [state.mode, reducedMotion, timeline.messages, currentUserId],
@@ -205,8 +221,6 @@ export function MessageList({
       const index = at(absolute)
       const message = all[index]
       const entry = entries[index]
-      // Virtuoso can render one frame from its previous range while new props propagate;
-      // an index outside the current window then gets a same-sized-as-estimate spacer.
       if (!message || !entry) return <div className="tg-mlist__row" style={{ height: ESTIMATED_ROW_HEIGHT }} />
       const id = message.type === 'broadcast' ? message.message_id : ''
       return (
@@ -214,13 +228,14 @@ export function MessageList({
           message={message}
           entry={entry}
           dayText={entry.startsDay ? dayLabel(entry.day, today) : ''}
+          unreadStart={id !== '' && id === unreadDividerId}
           highlighted={id !== '' && id === state.highlightedId}
           selected={id !== '' && selectedMessageIds.has(id)}
           renderMessage={renderMessage}
         />
       )
     },
-    [all, at, entries, today, state.highlightedId, selectedMessageIds, renderMessage],
+    [all, at, entries, today, unreadDividerId, state.highlightedId, selectedMessageIds, renderMessage],
   )
 
   const computeItemKey = useCallback(
@@ -233,12 +248,13 @@ export function MessageList({
       ? countIncoming(timeline.messages.slice(state.detachedLiveMark), currentUserId)
       : atBottom
         ? 0
-        : countUnreadBelow(all, seenKey, currentUserId, messageKey)
+        : countUnseenIncoming(all, seenKey, seenTimeRef.current, currentUserId)
   const fabVisible = state.returnAnchor !== null || state.mode === 'detached' || !atBottom
-  const topEntry = entries[at(topIndex)]
+  const topEntry = useMemo(
+    () => (topRowKey ? entries.find((entry) => entry.key === topRowKey) : entries[at(rangeRef.current.startIndex)]),
+    [entries, topRowKey, at],
+  )
 
-  // Mount only once the socket's history replay is complete: mounting on its first row and
-  // following a 100-row burst is how a list opens short of the bottom.
   if (!timeline.historyReady && state.mode === 'live') {
     return (
       <div className="tg-mlist tg-mlist--state">
@@ -264,12 +280,10 @@ export function MessageList({
           scrollerRef={anchorGuard.attach}
           firstItemIndex={firstItemIndex}
           totalCount={totalCount}
-          initialTopMostItemIndex={state.initialLocation ?? { index: 'LAST', align: 'end' }}
+          initialTopMostItemIndex={initialMountLocation ?? { index: 'LAST', align: 'end' }}
           defaultItemHeight={ESTIMATED_ROW_HEIGHT}
           increaseViewportBy={overscan}
           alignToBottom
-          // Measure rows synchronously in the ResizeObserver callback, before paint: with the
-          // default rAF deferral a prepend paints one frame displaced by the page height.
           skipAnimationFrameInResizeObserver
           followOutput={followOutput}
           atBottomThreshold={AT_BOTTOM_THRESHOLD_PX}
@@ -285,6 +299,7 @@ export function MessageList({
         />
         <FloatingDate text={topEntry ? dayLabel(topEntry.day, today) : ''} visible={scrolling} />
         <TopLoader active={state.loadingOlder} />
+        <BottomLoader active={state.loadingNewer} />
         <JumpNotice text={state.notice} onDismiss={controller.dismissNotice} />
         <ScrollButton
           visible={fabVisible}
@@ -293,7 +308,11 @@ export function MessageList({
           busy={state.jumping}
           onClick={() => {
             const anchor = state.returnAnchor
-            if (!anchor) return controller.goToLatest()
+            if (!anchor) {
+              anchorGuard.stickToBottom(true)
+              controller.goToLatest()
+              return
+            }
             if (!anchor.atBottom) anchorGuard.pinAt(anchor.key, anchor.offsetPx)
             void controller.returnToAnchor()
           }}

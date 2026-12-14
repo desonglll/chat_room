@@ -6,7 +6,7 @@
  * second subscriptions elsewhere.
  */
 import { refreshPins } from './pinned/pinnedStore'
-import type { ChatDraft, CoreTimerHandle, ReplyExtras } from '@tg/core'
+import type { ChatDraft, CoreTimerHandle } from '@tg/core'
 import {
   EMPTY_DRAFT,
   TYPING_TTL_MS,
@@ -25,6 +25,7 @@ import { applyLinkPreviewFrame } from '../linkPreview/linkPreviewStore'
 import { applyVoiceListenedFrame } from '../voice/voiceStore'
 import type { ChatSession, ChatSessionOptions } from './chatSessionTypes'
 import { createOpeningSendQueue } from './openingSendQueue'
+import { applyLockSignal, createPendingOutbox, replyExtrasFrame } from './pendingOutbox'
 import { MAX_MESSAGE_CHARS } from './chatSessionTypes'
 
 export type {
@@ -36,24 +37,6 @@ export type {
 } from './chatSessionTypes'
 export { MAX_MESSAGE_CHARS } from './chatSessionTypes'
 
-/** TG-409: the reply's quote and source chat, on the wire (only alongside a `reply_to`). */
-function replyExtrasFrame(
-  extras: ReplyExtras | undefined,
-  replyTo: string,
-): { reply_quote?: { text: string; offset: number }; reply_to_chat_id?: string } {
-  if (!replyTo || !extras) return {}
-  return {
-    ...(extras.quote ? { reply_quote: { text: extras.quote.text, offset: extras.quote.offset } } : {}),
-    ...(extras.source ? { reply_to_chat_id: extras.source.chatId } : {}),
-  }
-}
-
-function applyLockSignal(stores: ChatSessionOptions['stores'], chatId: string, reason: string) {
-  if (reason !== 'room locked' && reason !== 'system locked') return
-  stores.message.getState().clearChat(chatId)
-  stores.chatList.getState().setChatLockState(chatId, true, reason === 'system locked' ? 'system' : 'group')
-}
-
 export function createChatSession(options: ChatSessionOptions): ChatSession {
   const { chatId, currentUserId, clock, stores } = options
   const topic = options.topic ?? null
@@ -62,11 +45,12 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
   let expiryTimer: CoreTimerHandle | null = null
   let lastReadSent = ''
   let knownParticipants = -1
-  // Whether the server may hold a draft row for this chat: set optimistically when a
-  // commit starts, corrected by every accepted remote state. Decides whether sending a
-  // message needs to flush an empty clear (PUT "") or has nothing to clean up.
   let serverDraftMayExist = false
+  let sendEpoch = 0
   const openingSends = createOpeningSendQueue()
+  const outbox = createPendingOutbox(clock, (clientMessageId) =>
+    stores.message.getState().markDelivery(chatId, clientMessageId, 'failed'),
+  )
   const sendableHandlers = new Set<(sendable: boolean) => void>()
 
   const socket = createChatSocket({
@@ -74,8 +58,6 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
     token: options.token,
     createSocket: options.createSocket,
     clock,
-    // Catch-up page, newest-first from REST, reversed to chronological order; the
-    // socket filters by cursor and `mergeIncomingBroadcast` dedups by message_id.
     fetchMissed: async () => {
       const page = topic
         ? await topic.latest()
@@ -86,19 +68,14 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
 
   const synchronizer = createDraftSynchronizer(
     async (id, draft) => {
+      const epoch = sendEpoch
       if (draft.text !== '' || draft.reply_to_message_id !== null) serverDraftMayExist = true
       const stored = await options.draftsApi.put(id, draft)
-      acceptRemoteDraft(stored)
+      if (epoch === sendEpoch) acceptRemoteDraft(stored)
     },
     { clock },
   )
 
-  /**
-   * The draft policy («打字的键盘赢», frozen interface §4): every remote draft state —
-   * WS frame, GET at open, PUT response — is accepted by the synchronizer FIRST and
-   * applied to the composer only when no local save is pending. A differing local edit
-   * stays queued and overwrites the server on commit (`domain/draftSync` semantics).
-   */
   function acceptRemoteDraft(draft: ChatDraft): void {
     serverDraftMayExist = draft.text !== '' || draft.reply_to_message_id !== null
     synchronizer.accept(chatId, {
@@ -119,11 +96,6 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
     }, TYPING_TTL_MS + 50)
   }
 
-  /**
-   * The chat descriptor (member count, title …) is fetched once by the list sync; when
-   * the participant set changes size (a join / leave while the chat is open), refetch it
-   * so the header's member count follows. Private chats have no descriptor (404 → null).
-   */
   function refreshDescriptor(participants: number): void {
     if (participants === knownParticipants) return
     const first = knownParticipants < 0
@@ -134,9 +106,7 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
       .then((chat) => {
         if (chat) stores.chatList.getState().upsertChat(chat)
       })
-      .catch(() => {
-        // The header keeps the last known descriptor.
-      })
+      .catch(() => undefined)
   }
 
   /** TG-1208: whether the composer may send now — parked while opening, live once ready. */
@@ -157,7 +127,7 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
 
   function markRead(): void {
     if (options.readCursor === false) return
-    if (socket.status() !== 'online' || !(options.isVisible?.() ?? true)) return
+    if (socket.status() !== 'online' || !(options.isVisible?.() ?? true) || !(options.isAtBottom?.() ?? true)) return
     const timeline = stores.message.getState().timelines[chatId]
     if (!timeline?.historyReady) return
     let newest = ''
@@ -187,7 +157,9 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
             stores.message.getState().setHistoryReady(chatId, true)
             // TG-1208: the sends made while opening go out now, after the replay, in order.
             openingSends.ready(({ clientMessageId, frame }) => {
-              if (!socket.send(frame)) stores.message.getState().markDelivery(chatId, clientMessageId, 'failed')
+              const ok = socket.send(frame)
+              outbox.track(clientMessageId, frame, ok)
+              if (!ok) stores.message.getState().markDelivery(chatId, clientMessageId, 'failed')
             })
             notifySendable()
             markRead()
@@ -209,7 +181,8 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
           if (topic && !topic.accepts(frame)) return
           const ready = stores.message.getState().timelines[chatId]?.historyReady ?? false
           const motion = classifyMessageMotion(ready, frame.sender_id, currentUserId)
-          stores.message.getState().applyBroadcast(chatId, frame, motion)
+          const ack = stores.message.getState().applyBroadcast(chatId, frame, motion)
+          if (ack) outbox.acknowledge(ack)
           if (ready && frame.sender_id !== currentUserId) markRead()
         }),
         socket.on('read_receipt', (frame) => stores.message.getState().applyReadReceipts(chatId, [frame])),
@@ -246,26 +219,28 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
         socket.on('system', (frame) => applyLockSignal(stores, chatId, frame.content)),
         socket.onStatus((status) => {
           if (status === 'failed') failParked()
+          if (status === 'offline' || status === 'failed') outbox.failInFlight()
           notifySendable()
         }),
       )
       socket.connect()
+      const initialEpoch = sendEpoch
       options.draftsApi
         .get(chatId)
         .then((stored) => {
-          if (stored) acceptRemoteDraft(stored)
+          if (stored && !stopped && initialEpoch === sendEpoch) acceptRemoteDraft(stored)
         })
-        .catch(() => {
-          // No cloud draft is a fine draft; the next local edit will create one.
-        })
+        .catch(() => undefined)
     },
 
     stop() {
       stopped = true
       failParked()
+      outbox.dispose()
       sendableHandlers.clear()
       synchronizer.flush(chatId)
       synchronizer.dispose()
+      if (socket.status() === 'online') socket.send({ type: 'typing', content: '', action: 'cancel' })
       for (const unsubscribe of unsubscribers) unsubscribe()
       unsubscribers.length = 0
       if (expiryTimer !== null) {
@@ -273,8 +248,6 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
         expiryTimer = null
       }
       socket.close()
-      // The next open replays from the server: a kept timeline could silently skip every
-      // message that arrived while the chat was closed (the replay appends after it).
       stores.message.getState().clearChat(chatId)
     },
 
@@ -305,22 +278,45 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
         ...(entities.length ? { entities } : {}),
       }
       // TG-1208: while the chat is still opening the send is parked, not refused.
+      sendEpoch += 1
       const parked = openingSends.opening() && sendable()
       if (parked) openingSends.push(clientMessageId, frame)
       const sent = parked || socket.send(frame)
+      outbox.track(clientMessageId, frame, !parked && sent)
       if (!sent) stores.message.getState().markDelivery(chatId, clientMessageId, 'failed')
       stores.composer.getState().clearDraft(chatId)
       if (serverDraftMayExist) {
-        // A draft row may exist server-side: flush an empty save, which the server
-        // treats as an idempotent clear (TG-008 frozen interface).
         synchronizer.update(chatId, { text: '' })
         synchronizer.flush(chatId)
       } else {
-        // Nothing ever reached the server: just drop any queued local edit so the
-        // debounce cannot store a draft for a message that was already sent.
         synchronizer.dispose()
       }
       return sent
+    },
+
+    retryMessage(clientMessageId) {
+      const frame = outbox.takeForRetry(clientMessageId)
+      if (!frame) return false
+      stores.message.getState().markDelivery(chatId, clientMessageId, 'sending')
+      const parked = openingSends.opening() && sendable()
+      if (parked) openingSends.push(clientMessageId, frame)
+      const sent = parked || socket.send(frame)
+      outbox.track(clientMessageId, frame, !parked && sent)
+      if (!sent) stores.message.getState().markDelivery(chatId, clientMessageId, 'failed')
+      return sent
+    },
+
+    dismissFailed(clientMessageId) {
+      outbox.discard(clientMessageId)
+      stores.message.getState().removeOptimistic(chatId, clientMessageId)
+    },
+
+    flushDraft() {
+      synchronizer.flush(chatId)
+    },
+
+    reconnect() {
+      socket.connect()
     },
 
     setDraftText(text) {

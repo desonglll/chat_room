@@ -20,6 +20,7 @@ describe('formatShortcut', () => {
     expect(formatShortcut(key('k'))).toBe('link')
     expect(formatShortcut(key('X', { shiftKey: true }))).toBe('strike')
     expect(formatShortcut(key('m', { shiftKey: true }))).toBe('code')
+    expect(formatShortcut(key('e'))).toBe('code')
   })
 
   test('ignores plain keys, Alt chords and unrelated shortcuts', () => {

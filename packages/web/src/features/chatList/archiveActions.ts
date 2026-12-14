@@ -18,7 +18,7 @@ export function updateConversationPreferences(
   client: ApiClient,
   token: string,
   chatId: string,
-  body: Partial<Pick<ConversationPreferences, 'is_archived' | 'is_pinned' | 'notification_level'>>,
+  body: Partial<Pick<ConversationPreferences, 'is_archived' | 'is_pinned' | 'notification_level' | 'muted_until'>>,
 ): Promise<ConversationPreferences> {
   return client.json<ConversationPreferences>('PATCH', `/api/conversations/${encodeURIComponent(chatId)}/preferences`, {
     token,
@@ -50,19 +50,19 @@ export async function setChatMuted(deps: ArchiveDeps, chatId: string, muted: boo
   const before = store.getState().conversations.find((conversation) => conversation.room_id === chatId)
   if (!before) return false
   const nextLevel = muted ? 'none' : 'all'
-  store
-    .getState()
-    .setConversations(withPreferences(store.getState().conversations, chatId, { notification_level: nextLevel }))
+  const patch: Partial<Pick<ConversationPreferences, 'notification_level' | 'muted_until'>> = muted
+    ? { notification_level: nextLevel }
+    : { notification_level: nextLevel, muted_until: null }
+  store.getState().setConversations(withPreferences(store.getState().conversations, chatId, patch))
   try {
-    const saved = await updateConversationPreferences(deps.client, deps.token, chatId, {
-      notification_level: nextLevel,
-    })
+    const saved = await updateConversationPreferences(deps.client, deps.token, chatId, patch)
     store.getState().setConversations(withPreferences(store.getState().conversations, chatId, saved))
     return true
   } catch {
     store.getState().setConversations(
       withPreferences(store.getState().conversations, chatId, {
         notification_level: before.preferences.notification_level,
+        muted_until: before.preferences.muted_until,
       }),
     )
     return false
@@ -86,6 +86,53 @@ export async function setChatArchived(deps: ArchiveDeps, chatId: string, archive
         withPreferences(store.getState().conversations, chatId, { is_archived: before.preferences.is_archived }),
       )
     return false
+  }
+}
+
+export function createChatListRowActions(
+  deps: ArchiveDeps,
+  notify: (
+    message: string,
+    tone?: 'info' | 'success' | 'error',
+    durationMs?: number,
+    action?: { label: string; onClick(): void },
+  ) => void,
+  copy: {
+    failed: string
+    archived: string
+    unarchived: string
+    undo: string
+    pinned: string
+    unpinned: string
+    muted: string
+    unmuted: string
+  },
+) {
+  return {
+    toggleArchive(chatId: string, archived: boolean) {
+      const next = !archived
+      void setChatArchived(deps, chatId, next).then((ok) => {
+        if (!ok) return notify(copy.failed, 'error')
+        notify(next ? copy.archived : copy.unarchived, 'info', 4000, {
+          label: copy.undo,
+          onClick: () => void setChatArchived(deps, chatId, archived),
+        })
+      })
+    },
+    togglePin(chatId: string, pinned: boolean) {
+      const next = !pinned
+      void setChatPinned(deps, chatId, next).then((ok) => {
+        if (!ok) return notify(copy.failed, 'error')
+        notify(next ? copy.pinned : copy.unpinned, 'info')
+      })
+    },
+    toggleMute(chatId: string, muted: boolean) {
+      const next = !muted
+      void setChatMuted(deps, chatId, next).then((ok) => {
+        if (!ok) return notify(copy.failed, 'error')
+        notify(next ? copy.muted : copy.unmuted, 'info')
+      })
+    },
   }
 }
 

@@ -29,14 +29,31 @@ export function DropZone({ anchorRef, disabled = false, onFiles }: DropZoneProps
   const depth = useRef(0)
 
   useEffect(() => {
-    if (disabled) return
+    if (disabled) {
+      depth.current = 0
+      setRect(null)
+      return
+    }
+    const reset = () => {
+      depth.current = 0
+      setRect(null)
+    }
     const onEnter = (event: globalThis.DragEvent) => {
       if (!hasFiles(event)) return
       depth.current += 1
+      if (depth.current > 1) return
       const column = anchorRef.current?.parentElement ?? anchorRef.current
       if (!column) return
       const box = column.getBoundingClientRect()
-      setRect({ top: box.top, left: box.left, width: box.width, height: box.height })
+      setRect((prev) =>
+        prev &&
+        Math.abs(prev.top - box.top) < 1 &&
+        Math.abs(prev.left - box.left) < 1 &&
+        Math.abs(prev.width - box.width) < 1 &&
+        Math.abs(prev.height - box.height) < 1
+          ? prev
+          : { top: box.top, left: box.left, width: box.width, height: box.height },
+      )
     }
     const onLeave = (event: globalThis.DragEvent) => {
       if (!hasFiles(event)) return
@@ -49,18 +66,26 @@ export function DropZone({ anchorRef, disabled = false, onFiles }: DropZoneProps
     const onDrop = (event: globalThis.DragEvent) => {
       if (!hasFiles(event)) return
       event.preventDefault()
-      depth.current = 0
-      setRect(null)
+      reset()
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && depth.current > 0) reset()
     }
     window.addEventListener('dragenter', onEnter)
     window.addEventListener('dragleave', onLeave)
     window.addEventListener('dragover', onOver)
     window.addEventListener('drop', onDrop)
+    window.addEventListener('dragend', reset)
+    window.addEventListener('blur', reset)
+    window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('dragenter', onEnter)
       window.removeEventListener('dragleave', onLeave)
       window.removeEventListener('dragover', onOver)
       window.removeEventListener('drop', onDrop)
+      window.removeEventListener('dragend', reset)
+      window.removeEventListener('blur', reset)
+      window.removeEventListener('keydown', onKey)
     }
   }, [anchorRef, disabled])
 

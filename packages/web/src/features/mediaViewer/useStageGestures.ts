@@ -42,6 +42,8 @@ export interface StageGestureHandlers {
 export interface StageGestures {
   /** Back to fitted scale instantly (the current item changed). */
   reset(): void
+  /** Step zoom around the stage center (desktop +/- toolbar buttons and keyboard shortcuts). */
+  zoomBy(factor: number): void
 }
 
 const DOUBLE_TAP_MS = 300
@@ -294,6 +296,28 @@ export function useStageGestures(
       writeTransform(latest.current.getMedia(), IDENTITY)
       if (zoomedRef.current) latest.current.onZoomChange(false)
       zoomedRef.current = false
+    },
+    zoomBy(factor: number) {
+      const stage = stageRef.current
+      const media = latest.current.getMedia()
+      if (!stage || !media) return
+      settling.current?.stop()
+      settling.current = null
+      const current = transform.current
+      const nextScale = Math.max(1, Math.min(4, current.scale * factor))
+      const raw = nextScale <= 1.02 ? IDENTITY : zoomAround(current, nextScale, { x: 0, y: 0 })
+      const clamped = clampTransform(
+        raw,
+        { width: media.offsetWidth, height: media.offsetHeight },
+        { width: stage.clientWidth, height: stage.clientHeight },
+      )
+      transform.current = clamped
+      writeTransform(media, clamped)
+      const nextZoomed = isZoomed(clamped)
+      if (nextZoomed !== zoomedRef.current) {
+        zoomedRef.current = nextZoomed
+        latest.current.onZoomChange(nextZoomed)
+      }
     },
   }
 }

@@ -77,7 +77,7 @@ export function RequestsList({
                 <span className="tg-contacts__title">{inv.chat_title}</span>
                 <span className="tg-contacts__status">
                   {inv.invited_by_display_name || inv.invited_by_username
-                    ? t('w.invites.from', { name: inv.invited_by_display_name || inv.invited_by_username || '' })
+                    ? t('w.invites.from', inv.invited_by_display_name || inv.invited_by_username || '')
                     : t('w.invites.section')}
                 </span>
               </span>

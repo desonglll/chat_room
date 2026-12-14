@@ -71,8 +71,8 @@ export function ChatActions({ chat }: { chat: Chat }) {
       const result = await invite(chat.id, clean, directAdd)
       const msg =
         result.status === 'active'
-          ? t('w.invites.addedToast', { name: result.username })
-          : t('w.invites.invitedToast', { name: result.username })
+          ? t('w.invites.addedToast', result.username)
+          : t('w.invites.invitedToast', result.username)
       setNotice(msg)
       showToast(msg, 'success')
       setUsername('')

@@ -14,6 +14,7 @@ export interface ComposerBarProps {
   chatId: string
   bar: ComposerBarState
   onCancel(): void
+  onJumpTo?(messageId: string): void
 }
 
 /** One-line quote: markdown markers and newlines flattened, attachments named. */
@@ -65,19 +66,32 @@ function useBarCopy(chatId: string, bar: ComposerBarState): { title: string; bod
 
 const GLYPHS = { reply: ReplyBarGlyph, edit: EditBarGlyph, forward: ForwardBarGlyph } as const
 
-export function ComposerBar({ chatId, bar, onCancel }: ComposerBarProps) {
+export function ComposerBar({ chatId, bar, onCancel, onJumpTo }: ComposerBarProps) {
   const copy = useBarCopy(chatId, bar)
   if (bar.kind === 'none') return null
   const Glyph = GLYPHS[bar.kind]
+  const jumpTarget = bar.kind === 'reply' || bar.kind === 'edit' ? bar.messageId : ''
   return (
     <div className="tg-compose__bar" data-kind={bar.kind}>
       <span className="tg-compose__bar-icon">
         <Glyph />
       </span>
-      <span className="tg-compose__bar-text">
-        <span className="tg-compose__bar-title">{copy.title}</span>
-        <span className="tg-compose__bar-body">{copy.body}</span>
-      </span>
+      {jumpTarget && onJumpTo ? (
+        <button
+          type="button"
+          className="tg-compose__bar-text tg-compose__bar-text--interactive"
+          title={t('w.ux.jumpToTarget')}
+          onClick={() => onJumpTo(jumpTarget)}
+        >
+          <span className="tg-compose__bar-title">{copy.title}</span>
+          <span className="tg-compose__bar-body">{copy.body}</span>
+        </button>
+      ) : (
+        <span className="tg-compose__bar-text">
+          <span className="tg-compose__bar-title">{copy.title}</span>
+          <span className="tg-compose__bar-body">{copy.body}</span>
+        </span>
+      )}
       <button
         type="button"
         className="tg-compose__bar-close"

@@ -22,10 +22,13 @@ import { useCallback, useEffect, useRef } from 'react'
 const GUARD_MS = 600
 /** A return may remount the list and fetch nothing, but must wait for its first measure. */
 const RESTORE_MS = 1_500
+/** Ignore residual upward trackpad inertia for a brief window right after a prepend pins. */
+const WHEEL_INERTIA_GRACE_MS = 180
 
 interface PinnedAnchor {
   key: string
   top: number
+  pinnedAt: number
   until: number
 }
 
@@ -42,6 +45,12 @@ export interface PrependAnchorGuard {
    * scroll so its top sits `top` px below the viewport top. Survives a list remount.
    */
   pinAt(key: string, top: number): void
+  /**
+   * Keep the scroller pinned to the bottom while async content (images, albums, link
+   * previews, composer growth) increases scrollHeight. Disengages on the first upward user
+   * gesture so it never fights a reader who scrolls up.
+   */
+  stickToBottom(active: boolean): void
   /** Ref callback for Virtuoso's `scrollerRef`: attaches the guard to the scroller. */
   attach(element: HTMLElement | Window | null): void
   scroller: { current: HTMLElement | null }
@@ -49,24 +58,33 @@ export interface PrependAnchorGuard {
 
 export function usePrependAnchor(): PrependAnchorGuard {
   const pinned = useRef<PinnedAnchor | null>(null)
+  const stickBottom = useRef(true)
   const scroller = useRef<HTMLElement | null>(null)
   const detach = useRef<(() => void) | null>(null)
 
   const pin = useCallback(() => {
     const element = scroller.current
     if (!element) return
+    stickBottom.current = false
     const top = element.getBoundingClientRect().top
     for (const row of element.querySelectorAll<HTMLElement>('[data-row-key]')) {
       const rect = row.getBoundingClientRect()
       if (rect.bottom > top + 1) {
-        pinned.current = { key: row.dataset.rowKey ?? '', top: rect.top - top, until: performance.now() + GUARD_MS }
+        const now = performance.now()
+        pinned.current = { key: row.dataset.rowKey ?? '', top: rect.top - top, pinnedAt: now, until: now + GUARD_MS }
         return
       }
     }
   }, [])
 
   const pinAt = useCallback((key: string, top: number) => {
-    pinned.current = { key, top, until: performance.now() + RESTORE_MS }
+    stickBottom.current = false
+    const now = performance.now()
+    pinned.current = { key, top, pinnedAt: now, until: now + RESTORE_MS }
+  }, [])
+
+  const stickToBottom = useCallback((active: boolean) => {
+    stickBottom.current = active
   }, [])
 
   const attach = useCallback((element: HTMLElement | Window | null) => {
@@ -77,38 +95,60 @@ export function usePrependAnchor(): PrependAnchorGuard {
     if (!target) return
     const restore = () => {
       const anchor = pinned.current
-      if (!anchor) return
-      if (performance.now() > anchor.until) {
-        pinned.current = null
-        return
+      if (anchor) {
+        if (performance.now() > anchor.until) {
+          pinned.current = null
+        } else {
+          const top = rowTop(target, anchor.key)
+          if (top !== null) {
+            const delta = top - anchor.top
+            if (Math.abs(delta) >= 1) target.scrollTop += delta
+          }
+          return
+        }
       }
-      const top = rowTop(target, anchor.key)
-      if (top === null) return
-      const delta = top - anchor.top
-      if (Math.abs(delta) >= 1) target.scrollTop += delta
+      if (!stickBottom.current) return
+      const gap = target.scrollHeight - target.clientHeight - target.scrollTop
+      if (gap > 1) target.scrollTop = target.scrollHeight - target.clientHeight
     }
-    const standDown = () => {
+    const standDownAll = () => {
       pinned.current = null
+      stickBottom.current = false
+    }
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY < 0) stickBottom.current = false
+      const anchor = pinned.current
+      if (!anchor) return
+      // Upward inertial wheel ticks right after a prepend should not drop the pin.
+      if (event.deltaY < 0 && performance.now() - anchor.pinnedAt < WHEEL_INERTIA_GRACE_MS) return
+      pinned.current = null
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'ArrowUp' || event.key === 'PageUp' || event.key === 'Home') {
+        standDownAll()
+      } else {
+        pinned.current = null
+      }
     }
     // Created after Virtuoso's observers, so delivered after them within a frame.
     const observer = new ResizeObserver(restore)
     observer.observe(target)
     const list = target.querySelector('[data-testid="virtuoso-item-list"]') ?? target.firstElementChild
     if (list) observer.observe(list)
-    target.addEventListener('wheel', standDown, { passive: true })
-    target.addEventListener('touchstart', standDown, { passive: true })
-    target.addEventListener('keydown', standDown)
-    target.addEventListener('pointerdown', standDown)
+    target.addEventListener('wheel', onWheel, { passive: true })
+    target.addEventListener('touchstart', standDownAll, { passive: true })
+    target.addEventListener('keydown', onKeyDown)
+    target.addEventListener('pointerdown', standDownAll)
     detach.current = () => {
       observer.disconnect()
-      target.removeEventListener('wheel', standDown)
-      target.removeEventListener('touchstart', standDown)
-      target.removeEventListener('keydown', standDown)
-      target.removeEventListener('pointerdown', standDown)
+      target.removeEventListener('wheel', onWheel)
+      target.removeEventListener('touchstart', standDownAll)
+      target.removeEventListener('keydown', onKeyDown)
+      target.removeEventListener('pointerdown', standDownAll)
     }
   }, [])
 
   useEffect(() => () => detach.current?.(), [])
 
-  return { pin, pinAt, attach, scroller }
+  return { pin, pinAt, stickToBottom, attach, scroller }
 }

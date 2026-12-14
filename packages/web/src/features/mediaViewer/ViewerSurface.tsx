@@ -80,7 +80,33 @@ export default function ViewerSurface({ request, actions, fetchPage, onClosed }:
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
+        event.stopPropagation()
         close()
+        return
+      }
+      if (event.key === 'Tab') {
+        const root = refs.root.current
+        if (!root) return
+        const focusable = Array.from(
+          root.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => el.offsetParent !== null)
+        if (focusable.length === 0) {
+          event.preventDefault()
+          root.focus()
+          return
+        }
+        const first = focusable[0]!
+        const last = focusable[focusable.length - 1]!
+        const active = document.activeElement
+        if (event.shiftKey && (active === first || !root.contains(active))) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && (active === last || !root.contains(active))) {
+          event.preventDefault()
+          first.focus()
+        }
         return
       }
       // A focused player owns its arrow keys (seek).
@@ -88,11 +114,20 @@ export default function ViewerSurface({ request, actions, fetchPage, onClosed }:
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault()
         step(event.key === 'ArrowLeft' ? -1 : 1)
+      } else if (event.key === '+' || event.key === '=') {
+        event.preventDefault()
+        gestures.zoomBy(1.35)
+      } else if (event.key === '-') {
+        event.preventDefault()
+        gestures.zoomBy(1 / 1.35)
+      } else if (event.key === '0') {
+        event.preventDefault()
+        gestures.reset()
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [close, step])
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [close, step, refs.root])
 
   // Focus moves into the dialog and returns to the thumbnail's button afterwards. A passive
   // effect declared after the thumbnail-hiding one, so on unmount the thumbnail is visible
@@ -174,6 +209,19 @@ export default function ViewerSurface({ request, actions, fetchPage, onClosed }:
           position={positionLabel(list.index, list.items.length, complete)}
           actions={actions}
           deleting={deleting}
+          zoomable={current.kind === 'image' && isRevealed(current)}
+          zoomed={zoomed}
+          onZoomIn={() => gestures.zoomBy(1.35)}
+          onZoomOut={() => gestures.zoomBy(1 / 1.35)}
+          onJumpToMessage={
+            actions.onJumpToMessage
+              ? () => {
+                  const target = current
+                  close()
+                  actions.onJumpToMessage?.(target)
+                }
+              : undefined
+          }
           onForward={() => actions.onForward?.(current)}
           onDelete={() => void remove()}
           onClose={close}

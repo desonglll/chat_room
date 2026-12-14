@@ -48,6 +48,7 @@ export function Menu({
   className,
   header,
 }: MenuProps) {
+  const hasEnabledItem = items.some((item) => item.disabled !== true)
   return (
     <Popover
       open={open}
@@ -56,7 +57,7 @@ export function Menu({
       placement={placement}
       offset={offset}
       surface="menu"
-      focus="move"
+      focus={header && hasEnabledItem ? 'none' : 'move'}
       restoreFocus
       insideRefs={triggerRef === undefined ? undefined : [triggerRef]}
       className={cx('tg-popover--menu-list', className)}

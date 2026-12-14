@@ -36,15 +36,33 @@ export function archiveMenuItems(
   const items: MenuItem[] = []
   if (extra.onTogglePin && !archived) {
     const label = extra.pinned ? t('w.ux.unpinChat') : t('w.ux.pinChat')
-    items.push({ id: extra.pinned ? 'unpin' : 'pin', label, textValue: label, onSelect: extra.onTogglePin })
+    items.push({
+      id: extra.pinned ? 'unpin' : 'pin',
+      label,
+      textValue: label,
+      icon: <ChatListIcon name="pin" size={20} />,
+      onSelect: extra.onTogglePin,
+    })
   }
   if (extra.onToggleMute) {
     const label = extra.muted ? t('w.ux.unmuteChat') : t('w.ux.muteChat')
-    items.push({ id: extra.muted ? 'unmute' : 'mute', label, textValue: label, onSelect: extra.onToggleMute })
+    items.push({
+      id: extra.muted ? 'unmute' : 'mute',
+      label,
+      textValue: label,
+      icon: <ChatListIcon name="muted" size={20} />,
+      onSelect: extra.onToggleMute,
+    })
   }
   if (extra.onEditAlias) {
     const label = t('w.ux.editAlias')
-    items.push({ id: 'alias', label, textValue: label, onSelect: extra.onEditAlias })
+    items.push({
+      id: 'alias',
+      label,
+      textValue: label,
+      icon: <ChatListIcon name="edit" size={20} />,
+      onSelect: extra.onEditAlias,
+    })
   }
   items.push({
     id: archived ? 'unarchive' : 'archive',

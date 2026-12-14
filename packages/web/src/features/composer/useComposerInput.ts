@@ -6,7 +6,7 @@
  * `shouldCalculateExpression`); this hook only wires them to DOM events.
  */
 import { replyStep } from '../shortcuts/keymap'
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import type { ChatMember, FormatKind, SendShortcut, TextSelection } from '@tg/core'
 import {
   applyFormat,
@@ -19,9 +19,15 @@ import {
 } from '@tg/core'
 import type { ComposerController } from './composerController'
 import type { PickedCustomEmoji } from '../customEmoji/CustomEmojiGrid'
+import { isTouchPhoneDevice } from './composerPaste'
+
+/** Safari fires `compositionend` right before the confirming `keydown(Enter)`. */
+const SAFARI_IME_GRACE_MS = 80
 
 export interface ComposerInputOptions {
+  chatId?: string
   text: string
+  isEditing?: boolean
   controller: ComposerController
   members: readonly ChatMember[]
   currentUserId: string
@@ -31,6 +37,8 @@ export interface ComposerInputOptions {
   onEditLast(): boolean
   /** TG-606: Ctrl/⌘+↑/↓ — reply to an older (−1) or newer (+1) message; false = not handled. */
   onReplyStep?(step: -1 | 1): boolean
+  /** Triggered when Cmd/Ctrl+K is pressed while text is selected (opens link input). */
+  onOpenLinkEditor?(): void
 }
 
 export interface ComposerInputHandle {
@@ -46,18 +54,34 @@ export interface ComposerInputHandle {
   insertCustom(emoji: PickedCustomEmoji): void
   calcError: string
   syncSelection(): void
+  clearSelection(): void
+  onCompositionStart(): void
+  onCompositionEnd(): void
   onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void
   onChange(text: string): void
 }
 
 export function useComposerInput(options: ComposerInputOptions): ComposerInputHandle {
-  const { text, controller } = options
+  const { chatId = '', text, controller } = options
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const pendingCaret = useRef<TextSelection | null>(null)
+  const pendingFocus = useRef(true)
+  const composingRef = useRef(false)
+  const compositionEndedAt = useRef(0)
   const [selection, setSelection] = useState<TextSelection>({ start: text.length, end: text.length })
   const [mentionIndex, setMentionIndex] = useState(0)
   const [dismissedMentionAt, setDismissedMentionAt] = useState(-1)
   const [calcError, setCalcError] = useState('')
+
+  // Reset ephemeral selection/popup state on chat switch so nothing leaks across chats.
+  useEffect(() => {
+    pendingCaret.current = null
+    composingRef.current = false
+    setSelection({ start: 0, end: 0 })
+    setMentionIndex(0)
+    setDismissedMentionAt(-1)
+    setCalcError('')
+  }, [chatId])
 
   const mention = selection.start === selection.end ? findMentionQuery(text, selection.end) : null
   const mentionCandidates = useMemo(
@@ -75,12 +99,23 @@ export function useComposerInput(options: ComposerInputOptions): ComposerInputHa
     const element = textareaRef.current
     if (!target || !element) return
     pendingCaret.current = null
-    element.focus()
+    if (pendingFocus.current) element.focus()
+    pendingFocus.current = true
     element.setSelectionRange(target.start, target.end)
     setSelection(target)
   }, [text])
 
-  function replace(next: string, caret: TextSelection) {
+  function replace(next: string, caret: TextSelection, focusInput = true) {
+    if (next === text) {
+      const element = textareaRef.current
+      if (element) {
+        if (focusInput) element.focus()
+        element.setSelectionRange(caret.start, caret.end)
+      }
+      setSelection(caret)
+      return
+    }
+    pendingFocus.current = focusInput
     pendingCaret.current = caret
     setCalcError('')
     controller.input(next)
@@ -91,6 +126,10 @@ export function useComposerInput(options: ComposerInputOptions): ComposerInputHa
     if (!element) return
     const next = { start: element.selectionStart, end: element.selectionEnd }
     setSelection((current) => (current.start === next.start && current.end === next.end ? current : next))
+  }
+
+  function clearSelection() {
+    setSelection((current) => (current.start === current.end ? current : { start: current.end, end: current.end }))
   }
 
   function currentSelection(): TextSelection {
@@ -113,7 +152,8 @@ export function useComposerInput(options: ComposerInputOptions): ComposerInputHa
   function insert(value: string) {
     const { start, end } = currentSelection()
     const caret = start + value.length
-    replace(text.slice(0, start) + value + text.slice(end), { start: caret, end: caret })
+    // Avoid force-popping the mobile soft keyboard when tapping an emoji from the panel.
+    replace(text.slice(0, start) + value + text.slice(end), { start: caret, end: caret }, !isTouchPhoneDevice())
   }
 
   function insertCustom(emoji: PickedCustomEmoji) {
@@ -122,6 +162,7 @@ export function useComposerInput(options: ComposerInputOptions): ComposerInputHa
       insert(emoji.emoji)
       return
     }
+    pendingFocus.current = !isTouchPhoneDevice()
     pendingCaret.current = { start: result.caret, end: result.caret }
     setCalcError('')
   }
@@ -146,7 +187,12 @@ export function useComposerInput(options: ComposerInputOptions): ComposerInputHa
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     const native = event.nativeEvent
-    const composing = native.isComposing || native.keyCode === 229
+    const recentlyComposed = performance.now() - compositionEndedAt.current < SAFARI_IME_GRACE_MS
+    const composing =
+      composingRef.current ||
+      native.isComposing ||
+      native.keyCode === 229 ||
+      (event.key === 'Enter' && recentlyComposed)
     if (composing) return
     if (handleMentionKeys(event)) {
       event.preventDefault()
@@ -155,8 +201,13 @@ export function useComposerInput(options: ComposerInputOptions): ComposerInputHa
     const formatKind = formatShortcut(event)
     if (formatKind) {
       event.preventDefault()
-      if (formatKind === 'link') format('link', '')
-      else format(formatKind)
+      if (formatKind === 'link') {
+        const sel = currentSelection()
+        if (sel.start !== sel.end && options.onOpenLinkEditor) options.onOpenLinkEditor()
+        else format('link', '')
+      } else {
+        format(formatKind)
+      }
       return
     }
     const calculatorKey = {
@@ -184,18 +235,30 @@ export function useComposerInput(options: ComposerInputOptions): ComposerInputHa
       if (options.onReplyStep?.(step)) event.preventDefault()
       return
     }
-    if (event.key === 'ArrowUp' && text === '' && !event.shiftKey && !event.altKey) {
+    if (
+      event.key === 'ArrowUp' &&
+      text === '' &&
+      !options.isEditing &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
       if (options.onEditLast()) event.preventDefault()
       return
     }
-    if (event.key !== 'Enter' || event.altKey || event.ctrlKey || event.metaKey) return
-    const isTouchPhone =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(pointer: coarse) and (hover: none)').matches
-    if (isTouchPhone) return
-    const sends = options.sendShortcut === 'shift-enter' ? event.shiftKey : !event.shiftKey
-    if (sends) {
+    if (event.key !== 'Enter' || event.altKey) return
+    const hasMod = event.ctrlKey || event.metaKey
+    if (hasMod) {
+      if (!event.shiftKey) {
+        event.preventDefault()
+        options.onSubmit()
+      }
+      return
+    }
+    if (isTouchPhoneDevice()) return
+    // In `shift-enter` (Ctrl/⌘+Enter) mode, plain Enter and Shift+Enter both insert newlines.
+    if (options.sendShortcut === 'enter' && !event.shiftKey) {
       event.preventDefault()
       options.onSubmit()
     }
@@ -213,6 +276,14 @@ export function useComposerInput(options: ComposerInputOptions): ComposerInputHa
     insertCustom,
     calcError,
     syncSelection,
+    clearSelection,
+    onCompositionStart() {
+      composingRef.current = true
+    },
+    onCompositionEnd() {
+      composingRef.current = false
+      compositionEndedAt.current = performance.now()
+    },
     onKeyDown,
     onChange(next) {
       setCalcError('')

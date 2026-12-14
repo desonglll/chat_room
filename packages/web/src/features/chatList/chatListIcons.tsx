@@ -29,6 +29,7 @@ export type ChatListIconName =
   | 'liveLocation'
   | 'contact'
   | 'album'
+  | 'edit'
 
 const PATHS: Record<ChatListIconName, ReactNode> = {
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
@@ -135,6 +136,12 @@ const PATHS: Record<ChatListIconName, ReactNode> = {
       <rect x="7" y="7" width="13.5" height="12.5" rx="2" />
       <path d="M17 4H5.5A2 2 0 0 0 3.5 6v11" />
       <path d="m7.5 17 4-3.5 3 2.5 2-1.5 3.5 2.5" />
+    </>
+  ),
+  edit: (
+    <>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
     </>
   ),
 }

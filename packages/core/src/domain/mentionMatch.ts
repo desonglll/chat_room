@@ -30,6 +30,8 @@ export const MAX_MENTION_QUERY = 32
 export const DEFAULT_MENTION_LIMIT = 8
 
 const WHITESPACE = /\s/
+/** Characters that belong to an email local-part (so `a@b.c` stays an email, while `请@alice` or `(@alice` opens mentions). */
+const EMAIL_LOCAL_CHAR = /[A-Za-z0-9._+-]/
 
 export function findMentionQuery(text: string, caret: number): MentionQuery | null {
   const end = Math.max(0, Math.min(caret, text.length))
@@ -38,7 +40,7 @@ export function findMentionQuery(text: string, caret: number): MentionQuery | nu
     if (WHITESPACE.test(char)) return null
     if (char === '@') {
       const before = index === 0 ? '' : text[index - 1]!
-      if (before !== '' && !WHITESPACE.test(before)) return null
+      if (before !== '' && EMAIL_LOCAL_CHAR.test(before)) return null
       return { start: index, end, query: text.slice(index + 1, end) }
     }
   }

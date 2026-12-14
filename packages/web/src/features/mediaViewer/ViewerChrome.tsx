@@ -2,23 +2,40 @@
  * Everything drawn over the stage: the top bar (who/when, position, actions), the side
  * arrows and the caption. Marked `data-mv-chrome` so stage gestures ignore it.
  */
+import { localeStore } from '@tg/core'
 import type { MediaItem } from './mediaItem'
 import type { MediaViewerActions } from './types'
 import { MessageText } from '../message/content/MessageText'
-import { ChevronGlyph, CloseGlyph, DeleteGlyph, DownloadGlyph, ForwardGlyph } from './icons'
+import {
+  ChevronGlyph,
+  CloseGlyph,
+  DeleteGlyph,
+  DownloadGlyph,
+  ForwardGlyph,
+  LocateGlyph,
+  ZoomInGlyph,
+  ZoomOutGlyph,
+} from './icons'
 import { t } from '../../i18n/index'
 
-const WHEN = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: 'long',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-})
+const whenFormatters = new Map<string, Intl.DateTimeFormat>()
 
 export function formatWhen(iso: string): string {
   const at = Date.parse(iso)
-  return Number.isFinite(at) ? WHEN.format(at) : ''
+  if (!Number.isFinite(at)) return ''
+  const locale = localeStore.getState().locale
+  let fmt = whenFormatters.get(locale)
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    whenFormatters.set(locale, fmt)
+  }
+  return fmt.format(at)
 }
 
 export interface TopBarProps {
@@ -26,12 +43,30 @@ export interface TopBarProps {
   position: string
   actions: MediaViewerActions
   deleting: boolean
+  zoomable?: boolean | undefined
+  zoomed?: boolean | undefined
+  onZoomIn?: (() => void) | undefined
+  onZoomOut?: (() => void) | undefined
+  onJumpToMessage?: (() => void) | undefined
   onForward(): void
   onDelete(): void
   onClose(): void
 }
 
-export function TopBar({ item, position, actions, deleting, onForward, onDelete, onClose }: TopBarProps) {
+export function TopBar({
+  item,
+  position,
+  actions,
+  deleting,
+  zoomable = false,
+  zoomed = false,
+  onZoomIn,
+  onZoomOut,
+  onJumpToMessage,
+  onForward,
+  onDelete,
+  onClose,
+}: TopBarProps) {
   const canDelete = actions.onDelete !== undefined && (actions.canDelete?.(item) ?? true)
   return (
     <header className="tg-mv__bar" data-mv-chrome="">
@@ -43,6 +78,40 @@ export function TopBar({ item, position, actions, deleting, onForward, onDelete,
         </span>
       </div>
       <div className="tg-mv__tools">
+        {zoomable && onZoomOut ? (
+          <button
+            type="button"
+            className="tg-mv__tool"
+            aria-label={t('w.ux.zoomOut')}
+            title={t('w.ux.zoomOut')}
+            disabled={!zoomed}
+            onClick={onZoomOut}
+          >
+            <ZoomOutGlyph />
+          </button>
+        ) : null}
+        {zoomable && onZoomIn ? (
+          <button
+            type="button"
+            className="tg-mv__tool"
+            aria-label={t('w.ux.zoomIn')}
+            title={t('w.ux.zoomIn')}
+            onClick={onZoomIn}
+          >
+            <ZoomInGlyph />
+          </button>
+        ) : null}
+        {onJumpToMessage ? (
+          <button
+            type="button"
+            className="tg-mv__tool"
+            aria-label={t('w.ux.showInChat')}
+            title={t('w.ux.showInChat')}
+            onClick={onJumpToMessage}
+          >
+            <LocateGlyph />
+          </button>
+        ) : null}
         <a
           className="tg-mv__tool"
           href={item.url}

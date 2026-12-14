@@ -70,7 +70,15 @@ export function toggleChatInfo(): void {
   else ui.openPanel('chatInfo')
 }
 
-export function ChatHeader({ chatId, connection }: { chatId: string; connection: ChatSocketStatus }) {
+export function ChatHeader({
+  chatId,
+  connection,
+  onReconnect,
+}: {
+  chatId: string
+  connection: ChatSocketStatus
+  onReconnect?: (() => void) | undefined
+}) {
   const chat = useStore(chatListStore, selectChatById(chatId))
   // A private chat has no `/api/chats` descriptor; its sidebar row still names the peer.
   const row = useStore(chatListStore, (state) => state.conversations.find((entry) => entry.room_id === chatId))
@@ -102,7 +110,12 @@ export function ChatHeader({ chatId, connection }: { chatId: string; connection:
             {peerId ? <EmojiStatus userId={peerId} /> : null}
           </span>
           {connectionCopy ? (
-            <span className="tg-chat__subtitle">{connectionCopy}</span>
+            <span className="tg-chat__subtitle tg-chat__subtitle--status" role="status" data-status={connection}>
+              {connection === 'connecting' || connection === 'offline' ? (
+                <span className="tg-chat__status-dot" aria-hidden="true" />
+              ) : null}
+              {connectionCopy}
+            </span>
           ) : chat?.chat_type === 'channel' ? (
             <ChannelSubtitle chatId={chatId} className="tg-chat__subtitle" />
           ) : (
@@ -111,6 +124,11 @@ export function ChatHeader({ chatId, connection }: { chatId: string; connection:
         </span>
       </button>
       <div className="tg-chat__actions">
+        {!isLocked && (connection === 'failed' || connection === 'offline') && onReconnect ? (
+          <button type="button" className="tg-chat__reconnect-btn" onClick={onReconnect}>
+            {t('w.ux.reconnect')}
+          </button>
+        ) : null}
         {!isLocked ? (
           <IconButton
             label={t('w.ux.searchInChat')}

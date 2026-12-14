@@ -71,6 +71,18 @@ export function buildMessageMenu(message: BroadcastMessage, actions: MessageActi
     icon: <CopyGlyph />,
     onSelect: actions.onCopy,
   })
+  add(live && actions.onCopyLink !== undefined, {
+    id: 'copy-link',
+    label: t('w.ux.copyLink'),
+    icon: <CopyGlyph />,
+    onSelect: actions.onCopyLink,
+  })
+  add(message.delivery_state === 'failed' && actions.onRetry !== undefined, {
+    id: 'retry',
+    label: t('w.ux.retrySend'),
+    icon: <ForwardGlyph />,
+    onSelect: actions.onRetry,
+  })
   add(live && actions.onPin !== undefined, {
     id: 'pin',
     label: t('w.message.7bcf18'),
@@ -108,6 +120,14 @@ export function buildMessageMenu(message: BroadcastMessage, actions: MessageActi
     danger: true,
     separatorBefore: items.length > 0,
     onSelect: actions.onDelete,
+  })
+  add(message.delivery_state === 'failed' && actions.onDismissFailed !== undefined, {
+    id: 'dismiss-failed',
+    label: t('w.ux.dismissFailed'),
+    icon: <DeleteGlyph />,
+    danger: true,
+    separatorBefore: items.length > 0,
+    onSelect: actions.onDismissFailed,
   })
   return items
 }

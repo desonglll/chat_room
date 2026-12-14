@@ -53,6 +53,29 @@
   color: var(--tg-text-danger);
 }
 
+.tg-bubble__delivery--retry {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: var(--tg-radius-circle);
+  transition: transform var(--tg-transition-press);
+}
+
+.tg-bubble__delivery--retry:hover {
+  transform: scale(1.15);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tg-bubble__delivery--retry {
+    transition: none;
+  }
+
+  .tg-bubble__delivery--retry:hover {
+    transform: none;
+  }
+}
+
 .tg-bubble__tick {
   display: block;
 }

@@ -61,8 +61,10 @@ export interface ChatSessionOptions {
   client: ApiClient
   draftsApi: DraftsApi
   stores: ChatSessionStores
-  /** Whether the reader can see the chat right now (page visible). Default: always. */
+  /** Whether the reader can see the chat right now (page visible/focused). Default: always. */
   isVisible?: () => boolean
+  /** Whether the message list is scrolled to the bottom (guards premature read receipts). Default: true. */
+  isAtBottom?: () => boolean
   topic?: ChatSessionTopicMode | null | undefined
   /** False: never send the chat-level `read` frame (a forum chat reads per topic). Default true. */
   readCursor?: boolean | undefined
@@ -100,6 +102,14 @@ export interface ChatSession {
    * becomes visible; `isVisible` (option) gates it so a background tab reads nothing.
    */
   markRead(): void
+  /** Retry a failed optimistic message by its client_message_id. */
+  retryMessage(clientMessageId: string): boolean
+  /** Dismiss a failed optimistic message from the timeline. */
+  dismissFailed(clientMessageId: string): void
+  /** Flush any pending cloud draft immediately (e.g. on pagehide / tab hide). */
+  flushDraft(): void
+  /** Re-initiate the socket connection (e.g. from the header Retry button). */
+  reconnect(): void
   status(): ChatSocketStatus
   onStatus(handler: (status: ChatSocketStatus) => void): () => void
   /** TG-1208: whether a send would go out (or be parked) now; the composer's gate. */

@@ -4,18 +4,30 @@ import '../styles/toast.css'
 
 export function ToastViewport() {
   const items = useStore(toastStore, (state) => state.items)
-  if (items.length === 0) return null
   return (
     <div className="tg-toast-viewport" aria-live="polite" aria-atomic="true">
       {items.map((item) => (
-        <button
+        <div
           key={item.id}
-          type="button"
           className={`tg-toast tg-toast--${item.tone}`}
+          role="status"
           onClick={() => toastStore.getState().dismiss(item.id)}
         >
-          {item.message}
-        </button>
+          <span className="tg-toast__text">{item.message}</span>
+          {item.action ? (
+            <button
+              type="button"
+              className="tg-toast__action"
+              onClick={(event) => {
+                event.stopPropagation()
+                item.action?.onClick()
+                toastStore.getState().dismiss(item.id)
+              }}
+            >
+              {item.action.label}
+            </button>
+          ) : null}
+        </div>
       ))}
     </div>
   )

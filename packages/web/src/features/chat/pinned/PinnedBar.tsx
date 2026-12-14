@@ -9,6 +9,8 @@ import { useStore } from 'zustand/react'
 import { authStore, selectToken } from '@tg/core'
 import { IconButton } from '@tg/ui'
 import { apiClient } from '../../../app/client'
+import { showToast } from '../../../app/toast'
+import { jumpInChat } from '../chatJumpBus'
 import { t } from '../../../i18n/index'
 import { unpinMessage } from './pinnedApi'
 import { nextPinIndex } from './pinnedModel'
@@ -40,7 +42,11 @@ export function PinnedBar({ chatId, canUnpin }: { chatId: string; canUnpin: bool
         type="button"
         className="tg-pinned__body"
         onClick={() => {
-          void navigate(`/chat/${encodeURIComponent(chatId)}?message=${encodeURIComponent(pin.messageId)}`)
+          if (!jumpInChat(chatId, pin.messageId)) {
+            void navigate(`/chat/${encodeURIComponent(chatId)}?message=${encodeURIComponent(pin.messageId)}`, {
+              replace: true,
+            })
+          }
           setIndex(nextPinIndex(shown, pins.length))
         }}
       >
@@ -62,8 +68,11 @@ export function PinnedBar({ chatId, canUnpin }: { chatId: string; canUnpin: bool
           size="sm"
           onClick={() =>
             void unpinMessage(apiClient, selectToken(authStore.getState()), chatId, pin.messageId)
-              .then(() => refreshPins(chatId))
-              .catch(() => undefined)
+              .then(() => {
+                void refreshPins(chatId)
+                showToast(t('w.ux.unpinnedToast'), 'info')
+              })
+              .catch(() => showToast(t('w.ux.actionFailed'), 'error'))
           }
         >
           <svg

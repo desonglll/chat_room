@@ -1,0 +1,153 @@
+/*
+ * OP-205 Telegram-parity chat polish: in-chat search bar, search match highlights,
+ * fenced code block header + copy button, inline code tap-to-copy cursor, and
+ * header connection status dot + reconnect button. Semantic `--tg-*` tokens only.
+ */
+
+.tg-inchat-search {
+  display: flex;
+  align-items: center;
+  gap: var(--tg-space-2);
+  padding: var(--tg-space-1-5) var(--tg-space-3);
+  background: var(--tg-surface);
+  border-bottom: 1px solid var(--tg-divider);
+}
+
+.tg-inchat-search__input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--tg-divider);
+  border-radius: var(--tg-radius-md);
+  padding: var(--tg-space-1-5) var(--tg-space-2-5);
+  background: var(--tg-surface-hover);
+  color: var(--tg-text-primary);
+  font: inherit;
+  font-size: var(--tg-type-body-size);
+}
+
+.tg-inchat-search__input:focus-visible {
+  outline: var(--tg-focus-ring-width) solid var(--tg-focus-ring);
+  outline-offset: -1px;
+}
+
+.tg-inchat-search__count {
+  font-size: var(--tg-type-meta-size);
+  color: var(--tg-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tg-search-mark {
+  padding: 0 var(--tg-space-0-5);
+  border-radius: var(--tg-radius-xs);
+  background: var(--tg-message-highlight);
+  color: inherit;
+}
+
+.tg-bubble__code {
+  cursor: pointer;
+}
+
+.tg-code-block {
+  margin: var(--tg-space-2) 0;
+  border-radius: var(--tg-radius-md);
+  overflow: hidden;
+  background: var(--tg-surface-hover);
+  border: 1px solid var(--tg-divider);
+}
+
+.tg-code-block__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tg-space-2);
+  padding: var(--tg-space-1) var(--tg-space-2-5);
+  border-bottom: 1px solid var(--tg-divider);
+  font-size: var(--tg-type-meta-size);
+  color: var(--tg-text-secondary);
+}
+
+.tg-code-block__lang {
+  font-family: var(--tg-font-mono);
+  text-transform: lowercase;
+}
+
+.tg-code-block__copy {
+  border: 0;
+  padding: var(--tg-space-0-5) var(--tg-space-1-5);
+  border-radius: var(--tg-radius-sm);
+  background: transparent;
+  color: var(--tg-accent);
+  font: inherit;
+  font-weight: var(--tg-weight-medium);
+  cursor: pointer;
+  transition: background-color var(--tg-transition-fade);
+}
+
+.tg-code-block__copy:hover {
+  background: var(--tg-accent-soft);
+}
+
+.tg-code-block__pre {
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.tg-chat__subtitle--status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tg-space-1-5);
+  color: var(--tg-accent);
+}
+
+.tg-chat__subtitle--status[data-status='failed'] {
+  color: var(--tg-text-danger);
+}
+
+.tg-chat__status-dot {
+  inline-size: var(--tg-space-2);
+  block-size: var(--tg-space-2);
+  border-radius: var(--tg-radius-circle);
+  background: currentColor;
+  animation: tg-status-pulse var(--tg-duration-loop) var(--tg-ease-standard) infinite;
+}
+
+.tg-chat__reconnect-btn {
+  border: 1px solid var(--tg-divider);
+  border-radius: var(--tg-radius-pill);
+  padding: var(--tg-space-1) var(--tg-space-2-5);
+  background: var(--tg-surface-hover);
+  color: var(--tg-accent);
+  font: inherit;
+  font-size: var(--tg-type-label-size);
+  font-weight: var(--tg-weight-medium);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--tg-transition-fade);
+}
+
+.tg-chat__reconnect-btn:hover {
+  background: var(--tg-accent-soft);
+}
+
+@keyframes tg-status-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tg-chat__status-dot {
+    animation: none;
+  }
+
+  .tg-code-block__copy,
+  .tg-chat__reconnect-btn {
+    transition: none;
+  }
+}

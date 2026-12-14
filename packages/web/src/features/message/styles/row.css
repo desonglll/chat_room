@@ -42,6 +42,46 @@
   align-items: flex-end;
 }
 
+@media (hover: hover) and (min-width: 600px) {
+  .tg-message__column {
+    max-inline-size: min(var(--tg-bubble-max-width), calc(100% - var(--tg-space-14)));
+  }
+}
+
+/* ── Mobile swipe-to-reply indicator ────────────────────────────────────── */
+
+.tg-message__swipe-reply {
+  position: absolute;
+  inset-inline-end: var(--tg-space-2);
+  top: 50%;
+  margin-top: calc(var(--tg-space-4) * -1);
+  display: grid;
+  place-items: center;
+  inline-size: var(--tg-space-8);
+  block-size: var(--tg-space-8);
+  border-radius: var(--tg-radius-circle);
+  background: var(--tg-service-bg);
+  color: var(--tg-service-text);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.65);
+  transition:
+    opacity var(--tg-transition-fade),
+    transform var(--tg-transition-press),
+    background-color var(--tg-transition-fade);
+}
+
+.tg-message__swipe-reply[data-armed] {
+  background: var(--tg-accent);
+  color: var(--tg-text-on-accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tg-message__swipe-reply {
+    display: none;
+  }
+}
+
 /* ── Selection mode ────────────────────────────────────────────────────── */
 
 .tg-message__check {
@@ -166,6 +206,11 @@
   .tg-message__menu-region[data-tg-holding] .tg-message__column {
     transform: none;
     opacity: 0.8;
+  }
+
+  .tg-message__swipe-reply {
+    transition: none;
+    transform: none;
   }
 }
 

@@ -87,6 +87,13 @@ export function pageVisible(): boolean {
   return typeof document === 'undefined' || document.visibilityState === 'visible'
 }
 
+/** Whether the tab is both visible AND focused (so a background window never fires read receipts). */
+export function pageActive(): boolean {
+  if (typeof document === 'undefined') return true
+  if (document.visibilityState !== 'visible') return false
+  return typeof document.hasFocus === 'function' ? document.hasFocus() : true
+}
+
 /** Subscribe to page visibility changes; returns the unsubscribe function. */
 export function onPageVisible(handler: () => void): () => void {
   const listener = () => {
@@ -94,6 +101,19 @@ export function onPageVisible(handler: () => void): () => void {
   }
   document.addEventListener('visibilitychange', listener)
   return () => document.removeEventListener('visibilitychange', listener)
+}
+
+/** Subscribe to page becoming visible OR window gaining focus. */
+export function onPageActive(handler: () => void): () => void {
+  const listener = () => {
+    if (pageActive()) handler()
+  }
+  document.addEventListener('visibilitychange', listener)
+  window.addEventListener('focus', listener)
+  return () => {
+    document.removeEventListener('visibilitychange', listener)
+    window.removeEventListener('focus', listener)
+  }
 }
 
 /** Clipboard write; false when the browser refuses (insecure origin, permissions). */

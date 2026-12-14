@@ -214,8 +214,13 @@ button.tg-bubble__reply:hover::before {
 
 .tg-bubble__reaction-picker {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--tg-space-0-5);
   padding: var(--tg-space-1);
+}
+
+.tg-bubble__reaction-picker[data-expanded] {
+  max-inline-size: calc(var(--tg-space-10) * 6 + var(--tg-space-4));
 }
 
 .tg-bubble__reaction-pick {
@@ -229,6 +234,15 @@ button.tg-bubble__reply:hover::before {
   font-size: var(--tg-type-title-size);
   cursor: pointer;
   transition: transform var(--tg-transition-press);
+}
+
+.tg-bubble__reaction-pick[aria-pressed='true'] {
+  background: var(--tg-accent-soft);
+}
+
+.tg-bubble__reaction-more {
+  color: var(--tg-text-secondary);
+  font-weight: var(--tg-weight-semibold);
 }
 
 .tg-bubble__reaction-pick:hover,

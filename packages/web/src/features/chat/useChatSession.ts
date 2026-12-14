@@ -8,12 +8,34 @@ import type { ChatSocketStatus, ClientFrame, ServerFrame } from '@tg/core'
 import { authStore, chatListStore, composerStore, messageStore, presenceStore, selectToken } from '@tg/core'
 import { useStore } from 'zustand/react'
 import { apiClient, draftsApi } from '../../app/client'
-import { browserClock, chatSocketUrl, createBrowserSocket, onPageVisible, pageVisible } from '../../app/platform'
+import {
+  browserClock,
+  browserStorage,
+  chatSocketUrl,
+  createBrowserSocket,
+  onPageActive,
+  pageActive,
+} from '../../app/platform'
+import { registerSignOutCleanup } from '../../app/session'
 import type { ChatSession, ChatSessionTopicMode, SendMessageOptions } from './chatSession'
 import { createChatSession } from './chatSession'
 import { registerChatSession } from './chatSessionRegistry'
 import { pollStore } from '../poll/pollStore'
 import { channelStore } from '../channel/channelStore'
+
+const DRAFT_KEY_PREFIX = 'tg.draft.v1.'
+const localDraftKey = (chatId: string) => `${DRAFT_KEY_PREFIX}${chatId}`
+
+registerSignOutCleanup(() => {
+  try {
+    for (let i = window.localStorage.length - 1; i >= 0; i -= 1) {
+      const key = window.localStorage.key(i)
+      if (key?.startsWith(DRAFT_KEY_PREFIX)) window.localStorage.removeItem(key)
+    }
+  } catch {
+    // Ignore restricted storage environments.
+  }
+})
 
 export interface ChatSessionHandle {
   connection: ChatSocketStatus
@@ -22,6 +44,11 @@ export interface ChatSessionHandle {
   sendMessage(text: string, options?: SendMessageOptions): boolean
   setDraftText(text: string): void
   sendFrame(frame: ClientFrame): boolean
+  setAtBottom(atBottom: boolean): void
+  markRead(): void
+  retryMessage(clientMessageId: string): boolean
+  dismissFailed(clientMessageId: string): void
+  reconnect(): void
 }
 
 /** TG-204: forum modes. `topic` must be memoized — a new object restarts the session. */
@@ -42,11 +69,18 @@ export function useChatSession(chatId: string, hookOptions: ChatSessionHookOptio
   const token = useStore(authStore, selectToken)
   const currentUserId = useStore(authStore, (state) => state.session?.user.id ?? '')
   const sessionRef = useRef<ChatSession | null>(null)
+  const atBottomRef = useRef(true)
   const [connection, setConnection] = useState<ChatSocketStatus>('idle')
   const [sendable, setSendable] = useState(false)
 
   useEffect(() => {
     if (!chatId || !token || !currentUserId) return
+    atBottomRef.current = true
+    // Restore any locally cached unsent draft that hadn't finished debounced cloud PUT before reload.
+    const cachedDraft = browserStorage.getItem(localDraftKey(chatId))
+    if (cachedDraft && !composerStore.getState().drafts[chatId]?.text) {
+      composerStore.getState().setDraftText(chatId, cachedDraft)
+    }
     const session = createChatSession({
       chatId,
       token,
@@ -56,7 +90,8 @@ export function useChatSession(chatId: string, hookOptions: ChatSessionHookOptio
       clock: browserClock,
       client: apiClient,
       draftsApi,
-      isVisible: pageVisible,
+      isVisible: pageActive,
+      isAtBottom: () => atBottomRef.current,
       topic,
       readCursor,
       stores: {
@@ -73,7 +108,13 @@ export function useChatSession(chatId: string, hookOptions: ChatSessionHookOptio
     const offSendable = session.onSendable(setSendable)
     const offFrame = session.onFrame((frame) => onFrameRef.current?.(frame))
     const unregister = registerChatSession(chatId, session)
-    const offVisible = onPageVisible(() => session.markRead())
+    const offActive = onPageActive(() => session.markRead())
+    const flushOnHide = () => {
+      if (document.visibilityState === 'hidden') session.flushDraft()
+    }
+    const flushOnUnload = () => session.flushDraft()
+    document.addEventListener('visibilitychange', flushOnHide)
+    window.addEventListener('pagehide', flushOnUnload)
     session.start()
     setConnection(session.status())
     setSendable(session.sendable())
@@ -81,7 +122,9 @@ export function useChatSession(chatId: string, hookOptions: ChatSessionHookOptio
       offStatus()
       offSendable()
       offFrame()
-      offVisible()
+      offActive()
+      document.removeEventListener('visibilitychange', flushOnHide)
+      window.removeEventListener('pagehide', flushOnUnload)
       unregister()
       session.stop()
       sessionRef.current = null
@@ -89,14 +132,50 @@ export function useChatSession(chatId: string, hookOptions: ChatSessionHookOptio
   }, [chatId, token, currentUserId, topic, readCursor])
 
   const sendMessage = useCallback(
-    (text: string, options?: SendMessageOptions) => sessionRef.current?.sendMessage(text, options) ?? false,
-    [],
+    (text: string, options?: SendMessageOptions) => {
+      const sent = sessionRef.current?.sendMessage(text, options) ?? false
+      if (sent && chatId) browserStorage.removeItem(localDraftKey(chatId))
+      return sent
+    },
+    [chatId],
   )
-  const setDraftText = useCallback((text: string) => {
-    sessionRef.current?.setDraftText(text)
-  }, [])
+  const setDraftText = useCallback(
+    (text: string) => {
+      if (chatId) {
+        if (text) browserStorage.setItem(localDraftKey(chatId), text)
+        else browserStorage.removeItem(localDraftKey(chatId))
+      }
+      sessionRef.current?.setDraftText(text)
+    },
+    [chatId],
+  )
 
   const sendFrame = useCallback((frame: ClientFrame) => sessionRef.current?.sendFrame(frame) ?? false, [])
+  const setAtBottom = useCallback((value: boolean) => {
+    const prev = atBottomRef.current
+    atBottomRef.current = value
+    if (value && !prev) sessionRef.current?.markRead()
+  }, [])
+  const markRead = useCallback(() => sessionRef.current?.markRead(), [])
+  const retryMessage = useCallback(
+    (clientMessageId: string) => sessionRef.current?.retryMessage(clientMessageId) ?? false,
+    [],
+  )
+  const dismissFailed = useCallback((clientMessageId: string) => {
+    sessionRef.current?.dismissFailed(clientMessageId)
+  }, [])
+  const reconnect = useCallback(() => sessionRef.current?.reconnect(), [])
 
-  return { connection, sendable, sendMessage, setDraftText, sendFrame }
+  return {
+    connection,
+    sendable,
+    sendMessage,
+    setDraftText,
+    sendFrame,
+    setAtBottom,
+    markRead,
+    retryMessage,
+    dismissFailed,
+    reconnect,
+  }
 }

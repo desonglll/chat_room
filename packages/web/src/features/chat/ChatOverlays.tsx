@@ -3,34 +3,60 @@
  * (TG-100): the media viewer (TG-105) with forward / delete bound, the forward picker and
  * the delete confirmation. Download is the viewer's own `<a download>` default.
  */
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { authStore } from '@tg/core'
 import { useStore } from 'zustand/react'
 import type { MediaViewerActions } from '../mediaViewer'
 import { MediaViewer, mediaViewerStore } from '../mediaViewer'
-import { requestDelete, requestForward } from './chatDialogStore'
-import { DeleteConfirmDialog, ForwardDialog } from './ChatDialogs'
-import { TranslationDialog } from '../contact/TranslationDialog'
+import { chatDialogsStore, requestDelete, requestForward } from './chatDialogStore'
+import { translationStore } from '../contact/translation'
+
+const ForwardDialog = lazy(() => import('./ChatDialogs').then((m) => ({ default: m.ForwardDialog })))
+const DeleteConfirmDialog = lazy(() => import('./ChatDialogs').then((m) => ({ default: m.DeleteConfirmDialog })))
+const TranslationDialog = lazy(() =>
+  import('../contact/TranslationDialog').then((m) => ({ default: m.TranslationDialog })),
+)
 
 const viewerChatId = () => mediaViewerStore.getState().request?.chatId ?? ''
 
 export function ChatOverlays() {
   const viewerId = useStore(authStore, (state) => state.session?.user.id ?? '')
+  const hasForward = useStore(chatDialogsStore, (state) => state.forward !== null)
+  const hasDelete = useStore(chatDialogsStore, (state) => state.remove !== null)
+  const hasTranslation = useStore(translationStore, (state) => state.open !== null)
+  const navigate = useNavigate()
   const actions = useMemo<MediaViewerActions>(
     () => ({
       onForward: (item) => requestForward(viewerChatId(), [item.messageId]),
       onDelete: (item) => requestDelete(viewerChatId(), [item.messageId]),
       canDelete: (item) => item.senderId === viewerId,
+      onJumpToMessage: (item) => {
+        const chatId = viewerChatId()
+        if (!chatId) return
+        void navigate(`/chat/${encodeURIComponent(chatId)}?message=${encodeURIComponent(item.messageId)}`)
+      },
     }),
-    [viewerId],
+    [viewerId, navigate],
   )
   return (
     <>
       <MediaViewer actions={actions} />
-      <ForwardDialog />
-      {/* TG-410: the translation of a message, when AI is configured. */}
-      <TranslationDialog />
-      <DeleteConfirmDialog />
+      {hasForward ? (
+        <Suspense fallback={null}>
+          <ForwardDialog />
+        </Suspense>
+      ) : null}
+      {hasTranslation ? (
+        <Suspense fallback={null}>
+          <TranslationDialog />
+        </Suspense>
+      ) : null}
+      {hasDelete ? (
+        <Suspense fallback={null}>
+          <DeleteConfirmDialog />
+        </Suspense>
+      ) : null}
     </>
   )
 }

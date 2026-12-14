@@ -4,6 +4,8 @@
  * agree with what the user sees.
  */
 import { useEffect } from 'react'
+import { uiStore } from '@tg/core'
+import { inChatSearchStore } from '../chat/inChatSearchStore'
 import { folderStore, selectFolder } from '../folders/folderStore'
 import { openSettings } from '../settings/shell/settingsNavigation'
 import { globalShortcut, neighbourChat } from './keymap'
@@ -23,6 +25,16 @@ export function useGlobalShortcuts(navigate: (path: string) => void): void {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      // Ctrl/⌘+Shift+F opens in-chat search when a chat is active (avoids hijacking browser Ctrl+F).
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
+        const activeChatId = uiStore.getState().activeChatId
+        if (activeChatId) {
+          event.preventDefault()
+          inChatSearchStore.getState().open(activeChatId)
+          return
+        }
+      }
       const action = globalShortcut({
         key: event.key,
         code: event.code,
@@ -30,9 +42,10 @@ export function useGlobalShortcuts(navigate: (path: string) => void): void {
         metaKey: event.metaKey,
         altKey: event.altKey,
         shiftKey: event.shiftKey,
-        editable: isEditable(event.target),
+        editable: isEditable(target),
       })
       if (!action) return
+      if (action.type === 'search' && target?.closest('[role="dialog"], .tg-compose__format')) return
       event.preventDefault()
       if (action.type === 'search') {
         document.querySelector<HTMLInputElement>('.tg-chatlist__search-input')?.focus()

@@ -10,32 +10,52 @@ import { QUICK_REACTIONS } from '@tg/core'
 import { MoreGlyph, ReplyGlyph, SmileGlyph } from './icons'
 import { t } from '../../i18n/index'
 
+const EXTRA_REACTIONS = ['🔥', '🎉', '😍', '🤔', '🙏', '💯', '🚀', '👀', '🤝', '🥳'] as const
+
 export function HoverActions({
   items,
   onReply,
   onReact,
+  chosenReactions,
 }: {
   items: readonly MenuItem[]
   onReply?: (() => void) | undefined
   onReact?: ((emoji: string) => void) | undefined
+  chosenReactions?: ReadonlySet<string> | undefined
 }) {
   const reactRef = useRef<HTMLButtonElement>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
   const [picker, setPicker] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const [more, setMore] = useState(false)
 
   if (onReact === undefined && onReply === undefined && items.length === 0) return null
+
+  const closePicker = () => {
+    setPicker(false)
+    setExpanded(false)
+  }
 
   return (
     <div className="tg-bubble__actions" data-open={picker || more ? '' : undefined}>
       {onReact === undefined ? null : (
         <>
-          <IconButton ref={reactRef} label={t('w.message.f98e94')} size="sm" onClick={() => setPicker((open) => !open)}>
+          <IconButton
+            ref={reactRef}
+            label={t('w.message.f98e94')}
+            size="sm"
+            onClick={() =>
+              setPicker((open) => {
+                if (open) setExpanded(false)
+                return !open
+              })
+            }
+          >
             <SmileGlyph />
           </IconButton>
           <Popover
             open={picker}
-            onClose={() => setPicker(false)}
+            onClose={closePicker}
             anchor={reactRef}
             placement="top"
             surface="menu"
@@ -43,21 +63,38 @@ export function HoverActions({
             aria-label={t('w.message.483ee7')}
             insideRefs={[reactRef]}
           >
-            <div className="tg-bubble__reaction-picker" role="group" aria-label={t('w.message.57e26d')}>
-              {QUICK_REACTIONS.map((emoji) => (
+            <div
+              className="tg-bubble__reaction-picker"
+              data-expanded={expanded || undefined}
+              role="group"
+              aria-label={t('w.message.57e26d')}
+            >
+              {(expanded ? [...QUICK_REACTIONS, ...EXTRA_REACTIONS] : QUICK_REACTIONS).map((emoji) => (
                 <button
                   key={emoji}
                   type="button"
                   className="tg-bubble__reaction-pick"
+                  aria-pressed={chosenReactions?.has(emoji) || undefined}
                   aria-label={t('w.message.0929b9', emoji)}
                   onClick={() => {
-                    setPicker(false)
+                    closePicker()
                     onReact(emoji)
                   }}
                 >
                   {emoji}
                 </button>
               ))}
+              {!expanded ? (
+                <button
+                  type="button"
+                  className="tg-bubble__reaction-pick tg-bubble__reaction-more"
+                  aria-label={t('w.ux.moreReactions')}
+                  title={t('w.ux.moreReactions')}
+                  onClick={() => setExpanded(true)}
+                >
+                  +
+                </button>
+              ) : null}
             </div>
           </Popover>
         </>

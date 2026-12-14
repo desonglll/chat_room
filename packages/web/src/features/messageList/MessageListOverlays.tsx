@@ -24,6 +24,15 @@ export function TopLoader({ active }: { active: boolean }) {
   )
 }
 
+export function BottomLoader({ active }: { active: boolean }) {
+  if (!active) return null
+  return (
+    <div className="tg-mlist__bottom-loader">
+      <Spinner label={t('w.messageList.d9b3ce')} size="sm" />
+    </div>
+  )
+}
+
 export function JumpNotice({ text, onDismiss }: { text: string; onDismiss: () => void }) {
   if (!text) return null
   return (
@@ -61,6 +70,25 @@ export function ScrollButton({ visible, returning, unread, busy, onClick }: Scro
     >
       {busy ? (
         <Spinner label={t('w.messageList.95b55a')} size="sm" />
+      ) : returning ? (
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path
+            d="M9 14l-4-4 4-4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M20 20v-7a4 4 0 0 0-4-4H5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
       ) : (
         <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <path

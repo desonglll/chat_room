@@ -224,16 +224,39 @@
   font-size: var(--tg-type-meta-size);
 }
 
+.tg-compose__counter {
+  flex: none;
+  align-self: center;
+  padding-inline: var(--tg-space-1-5);
+  color: var(--tg-text-secondary);
+  font-size: var(--tg-type-meta-size);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tg-compose__counter[data-over] {
+  color: var(--tg-text-danger);
+  font-weight: var(--tg-weight-medium);
+}
+
+.tg-compose__pending-add {
+  margin-inline-end: auto;
+}
+
 .tg-compose__pending-caption {
   width: 100%;
   box-sizing: border-box;
   margin-top: var(--tg-space-3);
   padding: var(--tg-space-2) 0;
+  max-height: calc(1em * var(--tg-type-message-line) * 6 + var(--tg-space-4));
   border: 0;
   border-bottom: var(--tg-space-0-5) solid var(--tg-accent);
   background: transparent;
   color: var(--tg-text-primary);
   font: inherit;
+  line-height: var(--tg-type-message-line);
+  resize: none;
+  overflow-y: auto;
 }
 
 .tg-compose__pending-caption:focus-visible {

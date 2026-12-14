@@ -86,7 +86,7 @@ describe('Composer markup', () => {
     expect(html).toContain('role="toolbar"')
     for (const label of ['粗体', '斜体', '下划线', '删除线', '等宽', '链接'])
       expect(html).toContain(`aria-label="${label}"`)
-    expect(html).toContain('Ctrl+B')
+    expect(html).toMatch(/Ctrl\+B|⌘B/)
   })
 
   test('attachment menu trigger is a labelled menu button with hidden pickers', () => {

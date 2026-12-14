@@ -208,8 +208,8 @@ export function ContactsPage({ api = socialApi }: { api?: SocialApi }) {
       >
         <p style={{ margin: 0, lineHeight: 1.5 }}>
           {confirm?.kind === 'block'
-            ? t('w.invites.confirmBlock', { name: confirm.name })
-            : t('w.invites.confirmRemove', { name: confirm?.name ?? '' })}
+            ? t('w.invites.confirmBlock', confirm.name)
+            : t('w.invites.confirmRemove', confirm?.name ?? '')}
         </p>
       </Modal>
     </section>

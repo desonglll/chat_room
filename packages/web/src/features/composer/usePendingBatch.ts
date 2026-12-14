@@ -18,19 +18,19 @@ import {
 import { browserFetch } from '../../app/platform'
 import { activeTopicId } from '../forum/activeTopic'
 import type { ComposerController } from './composerController'
-import { isAlbumBatch } from '../album/sendPendingAlbum'
+import { fallbackFileName } from './composerPaste'
 
 export interface PendingBatchHandle {
   batch: PendingBatch<File>
   rejected: RejectedFile[]
   sending: boolean
-  add(files: readonly File[]): void
+  add(files: readonly File[], initialCaption?: string): void
   remove(id: string): void
   setCaption(caption: string): void
   setSendAsFiles(value: boolean): void
   previewUrl(item: PendingAttachment<File>): string
   send(): Promise<void>
-  clear(): void
+  clear(restoreCaption?: (caption: string) => void): void
 }
 
 export function usePendingBatch(chatId: string, controller: ComposerController, replyTo: string | null) {
@@ -53,18 +53,23 @@ export function usePendingBatch(chatId: string, controller: ComposerController, 
     }
   }, [])
 
-  const clear = useCallback(() => {
-    abortRef.current?.abort()
-    abortRef.current = null
-    update(() => emptyPendingBatch())
-    setRejected([])
-  }, [update])
+  const clear = useCallback(
+    (restoreCaption?: (caption: string) => void) => {
+      const leftoverCaption = batchRef.current.caption
+      abortRef.current?.abort()
+      abortRef.current = null
+      update(() => emptyPendingBatch())
+      setRejected([])
+      if (restoreCaption && leftoverCaption) restoreCaption(leftoverCaption)
+    },
+    [update],
+  )
 
   // A chat switch drops the unsent batch (its object URLs with it).
-  useEffect(() => clear, [chatId, clear])
+  useEffect(() => () => clear(), [chatId, clear])
 
   const add = useCallback(
-    (files: readonly File[]) => {
+    (files: readonly File[], initialCaption?: string) => {
       if (files.length === 0) return
       let refused: RejectedFile[] = []
       update((current) => {
@@ -72,7 +77,7 @@ export function usePendingBatch(chatId: string, controller: ComposerController, 
           current,
           files.map((file) => ({
             file,
-            name: file.name || 'image.png',
+            name: file.name || fallbackFileName(file.type),
             size: file.size,
             mimeType: file.type,
             lastModified: file.lastModified,
@@ -80,6 +85,9 @@ export function usePendingBatch(chatId: string, controller: ComposerController, 
           { createId: createRandomUuid },
         )
         refused = result.rejected
+        if (current.items.length === 0 && initialCaption && !result.batch.caption) {
+          return setPendingCaption(result.batch, initialCaption)
+        }
         return result.batch
       })
       setRejected(refused)
@@ -97,13 +105,17 @@ export function usePendingBatch(chatId: string, controller: ComposerController, 
     setSending(true)
     try {
       const topicId = activeTopicId(chatId)
-      const [{ uploadAttachment, uploadChunks }, { sendPendingBatch }, { sendPendingAlbum }, { sendAlbum }] =
-        await Promise.all([
-          import('./uploadClient'),
-          import('./sendPendingBatch'),
-          import('../album/sendPendingAlbum'),
-          import('../album/albumApi'),
-        ])
+      const [
+        { uploadAttachment, uploadChunks },
+        { sendPendingBatch },
+        { isAlbumBatch, sendPendingAlbum },
+        { sendAlbum },
+      ] = await Promise.all([
+        import('./uploadClient'),
+        import('./sendPendingBatch'),
+        import('../album/sendPendingAlbum'),
+        import('../album/albumApi'),
+      ])
       const result = isAlbumBatch(batchRef.current)
         ? await sendPendingAlbum<File>(
             {
