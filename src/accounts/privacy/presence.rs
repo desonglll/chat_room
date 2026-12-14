@@ -184,7 +184,8 @@ impl AppState {
             })
             .into_iter()
             .collect();
-        let online: HashSet<Uuid> = connected.iter().map(|member| member.user_id).collect();
+        let mut online: HashSet<Uuid> = connected.iter().map(|member| member.user_id).collect();
+        online.extend(self.globally_online_user_ids().await);
         let statuses = participants
             .iter()
             .map(|participant| {

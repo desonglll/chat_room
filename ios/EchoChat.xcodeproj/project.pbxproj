@@ -23,9 +23,11 @@
 		4F2F52C58337F27CF122CDF3 /* ContactsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C275F3C3F763390D997E09B1 /* ContactsView.swift */; };
 		51C12D6C70D21F7F6C4B2A11 /* AccountSocket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 879D333BAA3288C706B767D5 /* AccountSocket.swift */; };
 		5A55132D51174FBC8310C317 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 370FF3C8C5B7D70FBC1EF9B3 /* KeychainStore.swift */; };
+		6E0B92FCB50BACB555760945 /* APIClient+Presence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D77F31B73C293CE8FCEE490 /* APIClient+Presence.swift */; };
 		7BD5F015EBADCFC5C9E2F574 /* NativeGrowingTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67EB98D4A00DD1497DBF3DA0 /* NativeGrowingTextView.swift */; };
 		7ED7BBBE4B600409D2B8CDC3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5627263B47203B45F4A97434 /* Assets.xcassets */; };
 		8077C13C044DC3FE3F0DC5A8 /* PhotoViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D937462CBB33C1B94204F9C /* PhotoViewer.swift */; };
+		83C4742E4FE168834F15B8C4 /* RoomPresenceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 766E63D9995B9207928590A9 /* RoomPresenceSheet.swift */; };
 		8BF2BC773FBE87A04931BE6C /* UserModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 884AA4FFC8F1E8A92A927C42 /* UserModels.swift */; };
 		8F67BD6F5435A93461B87F77 /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = B345E83A9D976707371A4B3B /* Haptics.swift */; };
 		905B6FA5F41830BF01D8B560 /* FriendRequestsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E1F2ACEB9BBBE22951F1CFF /* FriendRequestsSheet.swift */; };
@@ -73,6 +75,7 @@
 		0E1F2ACEB9BBBE22951F1CFF /* FriendRequestsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendRequestsSheet.swift; sourceTree = "<group>"; };
 		14BC6A5A32214AA701C69CBF /* APIClient+AI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "APIClient+AI.swift"; sourceTree = "<group>"; };
 		167AF1647F6661A8FDB6B00B /* NewChatSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewChatSheet.swift; sourceTree = "<group>"; };
+		1D77F31B73C293CE8FCEE490 /* APIClient+Presence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "APIClient+Presence.swift"; sourceTree = "<group>"; };
 		1F647278D9614FA5A82849B8 /* ConversationRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationRowView.swift; sourceTree = "<group>"; };
 		207899C1E42E58FD73C0AF9E /* MessageBubbleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageBubbleView.swift; sourceTree = "<group>"; };
 		22B93A35C78C9DA9F3076076 /* AddContactSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddContactSheet.swift; sourceTree = "<group>"; };
@@ -99,6 +102,7 @@
 		6899E534B6A534E3E3B97633 /* DateFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateFormatting.swift; sourceTree = "<group>"; };
 		6945696487508C685AD0C1D6 /* ChatListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatListView.swift; sourceTree = "<group>"; };
 		6D84C7B7DA81D931E408B2BD /* ChatSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSocket.swift; sourceTree = "<group>"; };
+		766E63D9995B9207928590A9 /* RoomPresenceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomPresenceSheet.swift; sourceTree = "<group>"; };
 		774B177F02E264E5F55E6FF6 /* NativeChatComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeChatComposer.swift; sourceTree = "<group>"; };
 		84D6C24D693E8FFC6B156BD4 /* AttachmentUploader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentUploader.swift; sourceTree = "<group>"; };
 		879D333BAA3288C706B767D5 /* AccountSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSocket.swift; sourceTree = "<group>"; };
@@ -217,6 +221,7 @@
 				879D333BAA3288C706B767D5 /* AccountSocket.swift */,
 				9AEABE10B066534194793550 /* APIClient.swift */,
 				14BC6A5A32214AA701C69CBF /* APIClient+AI.swift */,
+				1D77F31B73C293CE8FCEE490 /* APIClient+Presence.swift */,
 				84D6C24D693E8FFC6B156BD4 /* AttachmentUploader.swift */,
 				6D84C7B7DA81D931E408B2BD /* ChatSocket.swift */,
 				5D156987B38D467872B174A9 /* MediaCache.swift */,
@@ -239,6 +244,7 @@
 				67EB98D4A00DD1497DBF3DA0 /* NativeGrowingTextView.swift */,
 				3D937462CBB33C1B94204F9C /* PhotoViewer.swift */,
 				5A50D9BBE96F371AB8C8E14E /* ReadReceiptsSheet.swift */,
+				766E63D9995B9207928590A9 /* RoomPresenceSheet.swift */,
 			);
 			path = Chat;
 			sourceTree = "<group>";
@@ -432,6 +438,7 @@
 				E28D5CFE6836DA99D6A26B10 /* AIAnalystSheet.swift in Sources */,
 				A0EF4A479B031032317302EA /* AIModels.swift in Sources */,
 				24EC0C8651DE08E4FEBBEB7E /* APIClient+AI.swift in Sources */,
+				6E0B92FCB50BACB555760945 /* APIClient+Presence.swift in Sources */,
 				C750FDDE777CF1489C554BBC /* APIClient.swift in Sources */,
 				E118E63346435BF04DA71F1F /* AccountManagementViews.swift in Sources */,
 				51C12D6C70D21F7F6C4B2A11 /* AccountSocket.swift in Sources */,
@@ -471,6 +478,7 @@
 				8077C13C044DC3FE3F0DC5A8 /* PhotoViewer.swift in Sources */,
 				F5F362E96660D0C5049D79E7 /* ReadReceiptsSheet.swift in Sources */,
 				C3C375FEB7C8F10AFC7F358C /* RealtimeModels.swift in Sources */,
+				83C4742E4FE168834F15B8C4 /* RoomPresenceSheet.swift in Sources */,
 				0DB5FF440729E0C82033C56B /* SavedMessagesView.swift in Sources */,
 				B2CE74993C4640350831CCE6 /* SettingsView.swift in Sources */,
 				BAC6073613A514B3F606B50D /* TactileStyles.swift in Sources */,

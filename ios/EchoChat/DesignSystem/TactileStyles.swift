@@ -137,6 +137,66 @@ struct AnimatedTypingBubble: View {
     }
 }
 
+struct LiveTypingPreviewBubble: View {
+    let entries: [LiveTypingState]
+    let isDirect: Bool
+    let accentColor: Color
+
+    @State private var activeDot = 0
+    @State private var caretOn = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(entries) { entry in
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        HStack(spacing: 3) {
+                            ForEach(0..<3, id: \.self) { idx in
+                                Circle()
+                                    .fill(accentColor.opacity(activeDot == idx ? 0.95 : 0.3))
+                                    .frame(width: 5.5, height: 5.5)
+                                    .scaleEffect(activeDot == idx ? 1.15 : 0.85)
+                                    .animation(.easeInOut(duration: 0.28), value: activeDot)
+                            }
+                        }
+                        Text(isDirect ? "对方正在输入" : "\(entry.username) 正在输入")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(accentColor)
+                    }
+
+                    if !entry.content.isEmpty {
+                        HStack(alignment: .bottom, spacing: 2) {
+                            Text(entry.content)
+                                .font(.subheadline)
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Rectangle()
+                                .fill(accentColor)
+                                .frame(width: 2, height: 15)
+                                .opacity(caretOn ? 1 : 0)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 9)
+        .background(EchoColors.incomingBubble, in: BubbleShape(isOutgoing: false, showTail: true))
+        .overlay(
+            BubbleShape(isOutgoing: false, showTail: true)
+                .stroke(accentColor.opacity(0.28), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.05), radius: 2, y: 1)
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(320))
+                activeDot = (activeDot + 1) % 3
+                caretOn.toggle()
+            }
+        }
+    }
+}
+
 struct ToastPayload: Equatable, Identifiable {
     let id = UUID()
     let message: String

@@ -157,6 +157,8 @@ impl AppState {
             chats: RwLock::new(chats),
             channels: RwLock::new(channels),
             members: RwLock::new(HashMap::new()),
+            account_presence: RwLock::new(HashMap::new()),
+            live_typing: RwLock::new(HashMap::new()),
             max_upload_bytes,
             attachment_store,
             content_hash_locks: ContentHashLocks::default(),

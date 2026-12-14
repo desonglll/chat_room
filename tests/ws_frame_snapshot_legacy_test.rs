@@ -27,6 +27,8 @@ fn member(n: u128, name: &str) -> ChatMember {
         user_id: id(n),
         username: name.into(),
         avatar_emoji: "🦀".into(),
+        connected_at: None,
+        last_active_at: None,
     }
 }
 

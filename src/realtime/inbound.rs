@@ -138,9 +138,9 @@ pub async fn handle_client_message(
                         }
                     }
                     build_link_card(state, room_id, &stored, result.inserted && !no_link_preview);
-                    state
-                        .broadcast(room_id, stored_message_to_chat(stored))
-                        .await;
+                    let _ = state.clear_live_typing(room_id, user.id).await;
+                    state.touch_room_activity(room_id, user.id).await;
+                    state.broadcast(room_id, stored_message_to_chat(stored)).await;
                     crate::ai_intelligence::proactive_engine::schedule_proactive_check(state.clone(), room_id, result.inserted);
                 }
                 Err(error) => {
@@ -215,17 +215,9 @@ pub async fn handle_client_message(
         ChatMessage::Typing {
             content, action, ..
         } => {
-            state
-                .broadcast(
-                    room_id,
-                    ChatMessage::Typing {
-                        content: normalize_typing(content),
-                        action,
-                        user_id: Some(user.id),
-                        username: Some(user.username.clone()),
-                    },
-                )
-                .await;
+            let normalized = normalize_typing(content);
+            state.record_typing_activity(room_id, user.id, &action, &normalized).await;
+            state.broadcast(room_id, ChatMessage::Typing { content: normalized, action, user_id: Some(user.id), username: Some(user.username.clone()) }).await;
         }
         ChatMessage::Read { message_id } => {
             let Ok(_permit) = state.work_queue().message().await else {

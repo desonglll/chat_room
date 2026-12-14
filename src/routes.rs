@@ -289,6 +289,10 @@ pub(crate) fn api_routes(
         )
         .merge(admin::routes())
         .merge(crate::ai_intelligence::routes())
+        .route(
+            "/api/chats/:id/presence",
+            get(crate::realtime::presence_tracker::get_room_presence),
+        )
         .route("/ws/account", get(account_ws::account_ws_handler))
         .route("/ws/:room_id", get(ws::ws_handler))
 }

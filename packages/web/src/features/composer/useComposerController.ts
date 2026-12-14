@@ -13,7 +13,12 @@ import { reportForwardResults } from './forwardNotice'
 
 export function useComposerController(chatId: string, session: ComposerSessionApi): ComposerController {
   const actions = useMemo(
-    () => createChatActionSender({ clock: browserClock, send: (_chatId, frame) => session.sendFrame(frame) }),
+    () =>
+      createChatActionSender({
+        clock: browserClock,
+        send: (_chatId, frame) => session.sendFrame(frame),
+        typingPreviewIntervalMs: 180,
+      }),
     [session],
   )
 

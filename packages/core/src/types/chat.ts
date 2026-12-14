@@ -77,6 +77,8 @@ export interface ChatMember {
   user_id: string
   username: string
   avatar_emoji: string
+  connected_at?: string | null
+  last_active_at?: string | null
 }
 
 /** REST membership row (`/api/chats/:id/members`), also the WS `member_updated` payload. */

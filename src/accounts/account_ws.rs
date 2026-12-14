@@ -84,9 +84,12 @@ async fn handle_account_socket(mut socket: WebSocket, state: SharedState) {
         Ok(Some(user)) => user,
         _ => return,
     };
+    state.account_connected(user.id).await;
+    let _ = state.touch_last_seen(user.id, Utc::now()).await;
     let mut message_cursor = match state.latest_account_message_cursor(user.id).await {
         Ok(cursor) => cursor,
         Err(error) => {
+            state.account_disconnected(user.id).await;
             tracing::warn!("initialize account message cursor failed: {error}");
             return;
         }
@@ -101,7 +104,7 @@ async fn handle_account_socket(mut socket: WebSocket, state: SharedState) {
     refresh.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         if state.maintenance_active() {
-            return;
+            break;
         }
         tokio::select! {
             _ = refresh.tick() => {
@@ -109,13 +112,16 @@ async fn handle_account_socket(mut socket: WebSocket, state: SharedState) {
                 if ticks > 0 && ticks.is_multiple_of(27)
                     && socket.send(Message::Ping(Vec::new())).await.is_err()
                 {
-                    return;
+                    break;
+                }
+                if ticks > 0 && ticks.is_multiple_of(80) {
+                    let _ = state.touch_last_seen(user.id, Utc::now()).await;
                 }
                 match state.session_active(auth.token).await {
                     Ok(true) => {}
                     Ok(false) => {
                         let _ = socket.close().await;
-                        return;
+                        break;
                     }
                     Err(error) => {
                         tracing::warn!("validate live account session failed: {error}");
@@ -229,4 +235,6 @@ async fn handle_account_socket(mut socket: WebSocket, state: SharedState) {
             }
         }
     }
+    state.account_disconnected(user.id).await;
+    let _ = state.touch_last_seen(user.id, Utc::now()).await;
 }

@@ -41,6 +41,7 @@ const GroupLockScreen = lazy(() => import('./GroupLockScreen').then((m) => ({ de
 const InChatSearchBar = lazy(() => import('./InChatSearchBar').then((m) => ({ default: m.InChatSearchBar })))
 const ReadReceiptsSheet = lazy(() => import('./ReadReceiptsSheet').then((m) => ({ default: m.ReadReceiptsSheet })))
 const ProactiveInsightBanner = lazy(() => import('../aiIntelligence/ProactiveInsightBanner').then((m) => ({ default: m.ProactiveInsightBanner })))
+const LiveTypingBanner = lazy(() => import('../presence/LiveTypingBanner').then((m) => ({ default: m.LiveTypingBanner })))
 const SelectionBar = lazy(() => import('./SelectionBar').then((m) => ({ default: m.SelectionBar })))
 const ChannelFooter = lazy(() => import('../channel/ChannelFooter').then((m) => ({ default: m.ChannelFooter })))
 const SlowModeNotice = lazy(() => import('../chatAdmin/slowMode/SlowModeNotice').then((m) => ({ default: m.SlowModeNotice })))
@@ -315,6 +316,7 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
         topic.composerLock
       ) : (
         <>
+          <Suspense fallback={null}><LiveTypingBanner chatId={chatId} /></Suspense>
           {slowMode.wait > 0 && <Suspense fallback={null}><SlowModeNotice wait={slowMode.wait} /></Suspense>}
           <Composer chatId={chatId} currentUserId={currentUserId} members={presence.participants} session={session} canSend={sendable && slowMode.wait === 0} canEdit={sendable} />
         </>

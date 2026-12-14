@@ -3,6 +3,14 @@ import Observation
 import SwiftUI
 import UIKit
 
+struct LiveTypingState: Identifiable, Equatable, Sendable {
+    let userId: String
+    let username: String
+    let action: String
+    let content: String
+    var id: String { userId }
+}
+
 @Observable
 final class ChatViewModel {
     let roomId: String
@@ -29,6 +37,11 @@ final class ChatViewModel {
     var isLoadingOlder = false
     var hasMoreHistory = true
     var typingUsers: [String: String] = [:] // userId -> username
+    var liveTyping: [String: LiveTypingState] = [:] // userId -> real-time input state
+
+    var liveTypingList: [LiveTypingState] {
+        liveTyping.values.sorted { $0.username.localizedCaseInsensitiveCompare($1.username) == .orderedAscending }
+    }
 
     var draftText: String = "" {
         didSet {
@@ -56,6 +69,8 @@ final class ChatViewModel {
 
     private var typingTimers: [String: Task<Void, Never>] = [:]
     private var lastTypingSentAt: Date = .distantPast
+    private var lastTypingContent: String = ""
+    private var typingTrailingTask: Task<Void, Never>?
     private var isStarted = false
     private var isReplayingHistory = false
     private var replayBuffer: [ChatMessage] = []
@@ -140,6 +155,20 @@ final class ChatViewModel {
         return isDirect ? "正在输入…" : "\(names) 正在输入…"
     }
 
+    var isPeerOnline: Bool {
+        guard isDirect, let peerId = conversation?.peer?.id else { return false }
+        if appState.userStatuses[peerId]?.isOnline == true { return true }
+        return members.contains { $0.userId == peerId }
+    }
+
+    var onlineMembersCount: Int {
+        var ids = Set(members.map(\.userId))
+        for p in participants where appState.userStatuses[p.userId]?.isOnline == true {
+            ids.insert(p.userId)
+        }
+        return ids.count
+    }
+
     var subtitle: String {
         if !typingUsers.isEmpty {
             return typingSummary
@@ -157,16 +186,18 @@ final class ChatViewModel {
         default:
             break
         }
-        if isDirect, let peerId = conversation?.peer?.id, let status = appState.userStatuses[peerId] {
-            let text = status.localizedText
-            if !text.isEmpty { return text }
-        }
-        if !isDirect {
-            let total = max(participants.count, chat?.memberCount ?? 0)
-            let online = members.count
-            if total > 0 {
-                return online > 0 ? "\(total) 位成员 · \(online) 人在线" : "\(total) 位成员"
+        if isDirect {
+            if isPeerOnline { return "在线" }
+            if let peerId = conversation?.peer?.id, let status = appState.userStatuses[peerId] {
+                let text = status.localizedText
+                if !text.isEmpty { return text }
             }
+            return "离线"
+        }
+        let total = max(participants.count, chat?.memberCount ?? 0)
+        let online = max(members.count, onlineMembersCount)
+        if total > 0 {
+            return online > 0 ? "\(total) 位成员 · \(online) 人在线" : "\(total) 位成员"
         }
         return "在线"
     }
@@ -210,6 +241,7 @@ final class ChatViewModel {
         if editingTarget == nil {
             appState.setDraft(draftText, for: roomId)
         }
+        cancelTypingPreview()
         socket.disconnect()
         for t in typingTimers.values { t.cancel() }
         typingTimers.removeAll()
@@ -358,16 +390,58 @@ final class ChatViewModel {
     // MARK: - Sending & Actions
 
     func notifyTypingIfNeeded() {
-        guard !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let preview = String(draftText.prefix(512))
+        let trimmed = preview.trimmingCharacters(in: .whitespacesAndNewlines)
+        typingTrailingTask?.cancel()
+        typingTrailingTask = nil
+        if trimmed.isEmpty {
+            if !lastTypingContent.isEmpty {
+                lastTypingContent = ""
+                lastTypingSentAt = .distantPast
+                socket.sendJSON(["type": "typing", "content": "", "action": "cancel"])
+            }
+            return
+        }
         let now = Date()
-        guard now.timeIntervalSince(lastTypingSentAt) >= 2.5 else { return }
-        lastTypingSentAt = now
-        socket.sendJSON(["type": "typing", "content": "", "action": "typing"])
+        let elapsed = now.timeIntervalSince(lastTypingSentAt)
+        let changed = preview != lastTypingContent
+        if (changed && elapsed >= 0.18) || elapsed >= 3.5 {
+            lastTypingSentAt = now
+            lastTypingContent = preview
+            socket.sendJSON(["type": "typing", "content": preview, "action": "typing"])
+            return
+        }
+        guard changed else { return }
+        let waitNs = UInt64(max(0.02, 0.18 - elapsed) * 1_000_000_000)
+        typingTrailingTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: waitNs)
+            guard !Task.isCancelled, let self else { return }
+            let latest = String(self.draftText.prefix(512))
+            if latest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
+            self.lastTypingSentAt = Date()
+            self.lastTypingContent = latest
+            self.socket.sendJSON(["type": "typing", "content": latest, "action": "typing"])
+        }
+    }
+
+    func cancelTypingPreview() {
+        typingTrailingTask?.cancel()
+        typingTrailingTask = nil
+        if !lastTypingContent.isEmpty {
+            lastTypingContent = ""
+            lastTypingSentAt = .distantPast
+            socket.sendJSON(["type": "typing", "content": "", "action": "cancel"])
+        }
+    }
+
+    func fetchRoomPresence() async throws -> RoomPresenceSnapshot {
+        try await appState.api.getRoomPresence(token: appState.token, chatId: roomId)
     }
 
     func sendTextOrSaveEdit() {
         let content = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty else { return }
+        cancelTypingPreview()
 
         if let editing = editingTarget {
             draftText = ""
@@ -797,6 +871,12 @@ final class ChatViewModel {
             upsertMessage(msg)
             persistRoomCache()
             appState.applyLatestLocalMessage(msg, in: roomId)
+            if let sid = msg.senderId {
+                typingTimers[sid]?.cancel()
+                typingTimers.removeValue(forKey: sid)
+                typingUsers.removeValue(forKey: sid)
+                liveTyping.removeValue(forKey: sid)
+            }
             if msg.senderId != appState.currentUser?.id {
                 if isNew && isScrolledUp {
                     unreadWhileScrolledUp += 1
@@ -841,14 +921,25 @@ final class ChatViewModel {
             }
             messages[idx].reactions = list
 
-        case let .typing(userId, username, _):
-            guard let uid = userId, uid != appState.currentUser?.id, let name = username else { return }
+        case let .typing(userId, username, action, content):
+            guard let uid = userId, uid != appState.currentUser?.id else { return }
+            let text = content ?? ""
+            if action == "cancel" || (action == "typing" && text.isEmpty && content != nil) {
+                typingTimers[uid]?.cancel()
+                typingTimers.removeValue(forKey: uid)
+                typingUsers.removeValue(forKey: uid)
+                liveTyping.removeValue(forKey: uid)
+                return
+            }
+            let name = username ?? "对方"
             typingUsers[uid] = name
+            liveTyping[uid] = LiveTypingState(userId: uid, username: name, action: action, content: text)
             typingTimers[uid]?.cancel()
             typingTimers[uid] = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(3.5))
+                try? await Task.sleep(for: .seconds(6.0))
                 if !Task.isCancelled {
                     self?.typingUsers.removeValue(forKey: uid)
+                    self?.liveTyping.removeValue(forKey: uid)
                 }
             }
 

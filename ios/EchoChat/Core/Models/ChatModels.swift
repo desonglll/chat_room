@@ -183,6 +183,8 @@ nonisolated struct ChatMember: Codable, Sendable, Identifiable, Hashable {
     let userId: String
     let username: String
     let avatarEmoji: String
+    var connectedAt: String? = nil
+    var lastActiveAt: String? = nil
 
     var id: String { userId }
 
@@ -190,6 +192,55 @@ nonisolated struct ChatMember: Codable, Sendable, Identifiable, Hashable {
         case username
         case userId = "user_id"
         case avatarEmoji = "avatar_emoji"
+        case connectedAt = "connected_at"
+        case lastActiveAt = "last_active_at"
+    }
+}
+
+nonisolated struct RoomPresenceMember: Codable, Sendable, Identifiable, Hashable {
+    let userId: String
+    let username: String
+    let displayName: String
+    let avatarEmoji: String
+    let state: String
+    let connectedAt: String?
+    let lastActiveAt: String?
+    let typingAction: String?
+    let typingContent: String?
+
+    var id: String { userId }
+
+    var effectiveName: String {
+        displayName.isEmpty ? username : displayName
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case username, state
+        case userId = "user_id"
+        case displayName = "display_name"
+        case avatarEmoji = "avatar_emoji"
+        case connectedAt = "connected_at"
+        case lastActiveAt = "last_active_at"
+        case typingAction = "typing_action"
+        case typingContent = "typing_content"
+    }
+}
+
+nonisolated struct RoomPresenceSnapshot: Codable, Sendable, Hashable {
+    let roomId: String
+    let generatedAt: String
+    let onlineInRoomCount: Int
+    let onlineTotalCount: Int
+    let totalMembersCount: Int
+    let members: [RoomPresenceMember]
+
+    enum CodingKeys: String, CodingKey {
+        case members
+        case roomId = "room_id"
+        case generatedAt = "generated_at"
+        case onlineInRoomCount = "online_in_room_count"
+        case onlineTotalCount = "online_total_count"
+        case totalMembersCount = "total_members_count"
     }
 }
 

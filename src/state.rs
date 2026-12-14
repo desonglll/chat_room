@@ -56,10 +56,11 @@ pub(crate) struct ChatChannel {
 }
 
 pub(crate) struct ConnectedMember {
-    member: ChatMember,
-    connections: usize,
+    pub(crate) member: ChatMember,
+    pub(crate) connections: usize,
+    pub(crate) connected_at: chrono::DateTime<chrono::Utc>,
+    pub(crate) last_active_at: chrono::DateTime<chrono::Utc>,
 }
-
 impl ChatChannel {
     pub(crate) fn new() -> Self {
         let (tx, _) = broadcast::channel(256);
@@ -73,6 +74,8 @@ pub struct AppState {
     pub(crate) chats: RwLock<HashMap<Uuid, Chat>>,
     pub(crate) channels: RwLock<HashMap<Uuid, ChatChannel>>,
     pub(crate) members: RwLock<HashMap<Uuid, HashMap<Uuid, ConnectedMember>>>,
+    pub(crate) account_presence: RwLock<HashMap<Uuid, crate::realtime::presence_tracker::AccountPresenceEntry>>,
+    pub(crate) live_typing: RwLock<HashMap<Uuid, HashMap<Uuid, crate::realtime::presence_tracker::LiveTypingEntry>>>,
     pub(crate) max_upload_bytes: usize,
     pub(crate) attachment_store: AttachmentStore,
     pub(crate) content_hash_locks: ContentHashLocks,
@@ -175,15 +178,22 @@ impl AppState {
         let mut chats = self.members.write().await;
         let chat = chats.entry(room_id).or_default();
         let first_connection = !chat.contains_key(&user.id);
+        let now = chrono::Utc::now();
         let connected = chat.entry(user.id).or_insert_with(|| ConnectedMember {
             member: ChatMember {
                 user_id: user.id,
                 username: user.username.clone(),
                 avatar_emoji: user.avatar_emoji.clone(),
+                connected_at: Some(now),
+                last_active_at: Some(now),
             },
             connections: 0,
+            connected_at: now,
+            last_active_at: now,
         });
         connected.connections += 1;
+        connected.last_active_at = now;
+        connected.member.last_active_at = Some(now);
         (sorted_members(chat), first_connection)
     }
 
@@ -312,8 +322,9 @@ impl AppState {
 
     pub(crate) async fn online_counts(&self) -> (u64, u64) {
         let chats = self.members.read().await;
-        let mut users = HashSet::new();
-        let mut connections = 0u64;
+        let acct = self.account_presence.read().await;
+        let mut users: HashSet<Uuid> = acct.keys().copied().collect();
+        let mut connections: u64 = acct.values().map(|e| e.connections as u64).sum();
         for members in chats.values() {
             for (user_id, connected) in members {
                 users.insert(*user_id);
@@ -323,20 +334,10 @@ impl AppState {
         (users.len() as u64, connections)
     }
 }
-
 /// Convenience alias used by axum handlers.
 pub type SharedState = Arc<AppState>;
-
 fn sorted_members(members: &HashMap<Uuid, ConnectedMember>) -> Vec<ChatMember> {
-    let mut result: Vec<_> = members
-        .values()
-        .map(|connected| connected.member.clone())
-        .collect();
-    result.sort_by(|left, right| {
-        left.username
-            .to_lowercase()
-            .cmp(&right.username.to_lowercase())
-            .then_with(|| left.user_id.cmp(&right.user_id))
-    });
+    let mut result: Vec<_> = members.values().map(|c| c.member.clone()).collect();
+    result.sort_by(|l, r| l.username.to_lowercase().cmp(&r.username.to_lowercase()).then_with(|| l.user_id.cmp(&r.user_id)));
     result
 }

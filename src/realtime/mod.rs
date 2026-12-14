@@ -5,6 +5,7 @@ pub(crate) mod inbound;
 mod late_commits;
 mod outbound;
 pub(crate) mod payloads;
+pub mod presence_tracker;
 pub(crate) mod protocol;
 pub(crate) mod system_lock;
 pub mod ws;

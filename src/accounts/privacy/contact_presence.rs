@@ -2,8 +2,6 @@
 //! exactly the same `last_seen` rules as the WebSocket snapshot in `presence.rs`: exact status
 //! only when both sides' rules admit each other, otherwise the obscured tier.
 
-use std::collections::HashSet;
-
 use chrono::{DateTime, NaiveDate, Utc};
 use uuid::Uuid;
 
@@ -52,13 +50,7 @@ impl AppState {
                 context.owner_tiers.insert(*id, PrivacyTier::parse(tier));
             }
         }
-        let online: HashSet<Uuid> = {
-            let chats = self.members.read().await;
-            chats
-                .values()
-                .flat_map(|members| members.keys().copied())
-                .collect()
-        };
+        let online = self.globally_online_user_ids().await;
         Ok(rows
             .into_iter()
             .map(|(id, _, last_seen_at, prior_seen_day)| {

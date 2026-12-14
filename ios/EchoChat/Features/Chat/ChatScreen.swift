@@ -15,6 +15,7 @@ struct ChatScreen: View {
     @State private var viewModel: ChatViewModel
     @State private var showChatInfo = false
     @State private var showAIAnalyst = false
+    @State private var showRoomPresence = false
     @State private var showLockAlert = false
     @State private var activeGallery: PhotoGallerySelection?
     @State private var forwardingMessage: ChatMessage?
@@ -79,7 +80,7 @@ struct ChatScreen: View {
                             avatarEmoji: viewModel.avatarEmoji,
                             seed: viewModel.roomId,
                             size: 34,
-                            isOnline: viewModel.isDirect && (viewModel.conversation?.peer.flatMap { appState.userStatuses[$0.id]?.isOnline } ?? false)
+                            isOnline: viewModel.isPeerOnline
                         )
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(spacing: 4) {
@@ -100,7 +101,11 @@ struct ChatScreen: View {
                                 }
                                 Text(viewModel.subtitle)
                                     .font(.caption2)
-                                    .foregroundStyle(viewModel.typingUsers.isEmpty ? Color.secondary : appState.accent.color)
+                                    .foregroundStyle(
+                                        (!viewModel.typingUsers.isEmpty || viewModel.isPeerOnline)
+                                            ? appState.accent.color
+                                            : Color.secondary
+                                    )
                                     .lineLimit(1)
                             }
                         }
@@ -122,6 +127,15 @@ struct ChatScreen: View {
                 }
 
                 if !viewModel.isLocked {
+                    Button {
+                        Haptics.light()
+                        showRoomPresence = true
+                    } label: {
+                        Image(systemName: "person.2.wave.2")
+                            .foregroundStyle(viewModel.isPeerOnline || viewModel.onlineMembersCount > 0 ? .green : appState.accent.color)
+                    }
+                    .accessibilityLabel("实时在线成员与活跃时间")
+
                     Button {
                         Haptics.light()
                         showAIAnalyst = true
@@ -162,6 +176,9 @@ struct ChatScreen: View {
             AIAnalystSheet(viewModel: viewModel, accentColor: appState.accent.color) { messageId in
                 pendingJumpMessageId = messageId
             }
+        }
+        .sheet(isPresented: $showRoomPresence) {
+            RoomPresenceSheet(viewModel: viewModel, accentColor: appState.accent.color)
         }
         .sheet(item: $forwardingMessage) { msg in
             ForwardSheet(message: msg)
@@ -323,9 +340,13 @@ struct ChatScreen: View {
                             }
                         }
 
-                        if !viewModel.typingUsers.isEmpty {
+                        if !viewModel.liveTypingList.isEmpty {
                             HStack {
-                                AnimatedTypingBubble(namesText: viewModel.isDirect ? "" : viewModel.typingSummary)
+                                LiveTypingPreviewBubble(
+                                    entries: viewModel.liveTypingList,
+                                    isDirect: viewModel.isDirect,
+                                    accentColor: appState.accent.color
+                                )
                                 Spacer()
                             }
                             .padding(.horizontal, 12)

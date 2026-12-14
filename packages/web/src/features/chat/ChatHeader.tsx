@@ -5,7 +5,7 @@
  */
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { ChatSocketStatus } from '@tg/core'
-import { chatListStore, selectChatById, uiStore } from '@tg/core'
+import { chatListStore, presenceStore, selectChatById, selectPresence, uiStore } from '@tg/core'
 import { Avatar, IconButton } from '@tg/ui'
 import { useStore } from 'zustand/react'
 import { ChannelSubtitle } from '../channel/ChannelSubtitle'
@@ -13,6 +13,9 @@ import { EmojiStatus } from '../customEmoji/EmojiStatus'
 import { ChatHeaderStatus } from '../presence'
 import { MobileBackButton } from '../shell/MobileBackButton'
 const GroupLockButton = lazy(() => import('./GroupLockScreen').then((m) => ({ default: m.GroupLockButton })))
+const RoomPresenceSheet = lazy(() =>
+  import('../presence/RoomPresenceSheet').then((m) => ({ default: m.RoomPresenceSheet })),
+)
 import { inChatSearchStore } from './inChatSearchStore'
 import { t } from '../../i18n/index'
 
@@ -108,6 +111,25 @@ export function ChatHeader({
   const effectiveConnection = connection === 'connecting' && !showConnecting ? 'online' : connection
   const connectionCopy = isLocked ? t('w.lock.screenTitle') : CONNECTION_COPY[effectiveConnection]
   const infoOpen = useStore(uiStore, (state) => state.activePanel === 'chatInfo')
+  const [presenceOpen, setPresenceOpen] = useState(false)
+  const roomPresence = useStore(presenceStore, selectPresence(chatId))
+  const peerStatus = useStore(presenceStore, (state) => (peerId ? state.users[peerId] : undefined))
+  const peerOnline = Boolean(
+    peerId &&
+      (peerStatus?.kind === 'online' ||
+        roomPresence.statuses[peerId]?.kind === 'online' ||
+        roomPresence.members.some((m) => m.user_id === peerId)),
+  )
+  const onlineCount = new Set([
+    ...roomPresence.members.map((m) => m.user_id),
+    ...Object.entries(roomPresence.statuses)
+      .filter(([, st]) => st.kind === 'online')
+      .map(([uid]) => uid),
+  ]).size
+
+  useEffect(() => {
+    setPresenceOpen(false)
+  }, [chatId])
 
   return (
     <header className="tg-chat__header">
@@ -119,7 +141,7 @@ export function ChatHeader({
         aria-label={t('w.chat.49a948')}
         aria-expanded={infoOpen}
       >
-        <Avatar label={title} initials={emoji} size={40} />
+        <Avatar label={title} initials={emoji} size={40} online={Boolean(peerId && peerOnline)} />
         <span className="tg-chat__titles">
           <span className="tg-chat__title">
             {title}
@@ -143,6 +165,25 @@ export function ChatHeader({
         {!isLocked && (connection === 'failed' || connection === 'offline') && onReconnect ? (
           <button type="button" className="tg-chat__reconnect-btn" onClick={onReconnect}>
             {t('w.ux.reconnect')}
+          </button>
+        ) : null}
+        {!isLocked ? (
+          <button
+            type="button"
+            className="tg-presence-trigger"
+            onClick={() => setPresenceOpen(true)}
+            aria-label="查看实时在线与活跃时间"
+            title="查看实时在线成员、上线与活跃时间"
+          >
+            <span
+              className={
+                (peerId ? peerOnline : onlineCount > 0)
+                  ? 'tg-presence-trigger__dot'
+                  : 'tg-presence-trigger__dot tg-presence-trigger__dot--offline'
+              }
+              aria-hidden="true"
+            />
+            <span>{peerId ? (peerOnline ? '在线' : '离线') : `${onlineCount} 在线`}</span>
           </button>
         ) : null}
         {!isLocked ? (
@@ -172,6 +213,11 @@ export function ChatHeader({
           <HeaderInfoIcon />
         </IconButton>
       </div>
+      {presenceOpen ? (
+        <Suspense fallback={null}>
+          <RoomPresenceSheet chatId={chatId} onClose={() => setPresenceOpen(false)} />
+        </Suspense>
+      ) : null}
     </header>
   )
 }

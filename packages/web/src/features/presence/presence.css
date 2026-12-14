@@ -79,3 +79,32 @@
     opacity: 0.9;
   }
 }
+
+.tg-presence-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--tg-border);
+  background: var(--tg-surface-hover);
+  color: var(--tg-text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tg-presence-trigger__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--tg-online, var(--tg-accent));
+  flex-shrink: 0;
+}
+
+.tg-presence-trigger__dot--offline {
+  background: var(--tg-text-secondary);
+  opacity: 0.45;
+}

@@ -20,8 +20,13 @@ export type HeaderStatus =
   | { kind: 'last_seen'; text: string; online: boolean }
 
 /** Unknown chats (not in the list yet) are phrased as groups, so names are never lost. */
-const chatTypeOf = (inputs: PresenceInputs, chatId: string): ChatType =>
-  selectChatById(chatId)(inputs.chatList)?.chat_type ?? 'group'
+const chatTypeOf = (inputs: PresenceInputs, chatId: string): ChatType => {
+  const chat = selectChatById(chatId)(inputs.chatList)
+  if (chat) return chat.chat_type
+  const conv = inputs.chatList.conversations.find((entry) => entry.room_id === chatId)
+  if (conv?.kind === 'direct') return 'private'
+  return 'group'
+}
 
 export function typingSummaryFor(inputs: PresenceInputs, chatId: string) {
   return summarizeTyping({
@@ -55,21 +60,27 @@ export function memberCountText(chatType: ChatType, memberCount: number, onlineC
   return chatType !== 'channel' && onlineCount > 1 ? t('w.presence.40c5a7', base, onlineCount) : base
 }
 
-/** The other side of a private chat, from the chat's live member snapshots. */
+/** The other side of a private chat, from the chat's live member snapshots or sidebar row. */
 export function privatePeerId(inputs: PresenceInputs, chatId: string): string | null {
   const presence = selectPresence(chatId)(inputs.presence)
   const peer = [...presence.participants, ...presence.members].find((member) => member.user_id !== inputs.currentUserId)
-  return peer?.user_id ?? null
+  if (peer) return peer.user_id
+  const conv = inputs.chatList.conversations.find((entry) => entry.room_id === chatId)
+  return conv?.peer?.id ?? null
 }
 
 export function headerStatusFor(inputs: PresenceInputs, chatId: string): HeaderStatus {
   const typing = typingSummaryFor(inputs, chatId)
   if (typing) return { kind: 'typing', text: typing.text, action: typing.action }
   const chat = selectChatById(chatId)(inputs.chatList)
-  const chatType = chat?.chat_type ?? 'group'
+  const chatType = chatTypeOf(inputs, chatId)
   if (chatType === 'private') {
     const peerId = privatePeerId(inputs, chatId)
-    const status = peerId ? inputs.presence.users[peerId] : undefined
+    const presence = selectPresence(chatId)(inputs.presence)
+    const inRoomNow = peerId ? presence.members.some((member) => member.user_id === peerId) : false
+    const status = peerId
+      ? (inputs.presence.users[peerId] ?? presence.statuses[peerId] ?? (inRoomNow ? { kind: 'online' as const } : undefined))
+      : undefined
     return { kind: 'last_seen', text: lastSeenTextFor(status, inputs.now), online: status?.kind === 'online' }
   }
   const presence = selectPresence(chatId)(inputs.presence)

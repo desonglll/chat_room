@@ -289,6 +289,7 @@ async fn handle_socket(socket: WebSocket, room_id: Uuid, state: SharedState) {
     forwarder.abort();
     let live_username = super::system_lock::live_user(&state, &user).await.username;
     let (members, last_connection) = state.member_disconnected(room_id, user.id).await;
+    state.clear_live_typing(room_id, user.id).await;
     let last_seen = touch_last_seen(&state, user.id).await;
     if last_connection && !quiet {
         state

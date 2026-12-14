@@ -78,7 +78,7 @@ nonisolated enum ChatServerFrame: Sendable {
     case messagesDeleted(messageIds: [String])
     case messageEdited(messageId: String, content: String, editedAt: String)
     case reactionChanged(messageId: String, emoji: String, userId: String, active: Bool)
-    case typing(userId: String?, username: String?, action: String)
+    case typing(userId: String?, username: String?, action: String, content: String?)
     case presence(members: [ChatMember], participants: [ChatMember])
     case userStatus(userId: String, status: UserStatus)
     case chatUpdated(Chat)
@@ -128,7 +128,12 @@ nonisolated enum ChatServerFrame: Sendable {
             return .reactionChanged(messageId: f.messageId, emoji: f.emoji, userId: f.userId, active: f.active)
         case "typing":
             let f = try? decoder.decode(TypingFrame.self, from: data)
-            return .typing(userId: f?.userId, username: f?.username, action: f?.action ?? "typing")
+            return .typing(
+                userId: f?.userId,
+                username: f?.username,
+                action: f?.action ?? "typing",
+                content: f?.content
+            )
         case "presence":
             guard let f = try? decoder.decode(PresenceFrame.self, from: data) else { return nil }
             return .presence(members: f.members, participants: f.participants)
@@ -262,8 +267,8 @@ private nonisolated struct ReactionChangedFrame: Decodable {
     enum CodingKeys: String, CodingKey { case emoji, active; case messageId = "message_id"; case userId = "user_id" }
 }
 private nonisolated struct TypingFrame: Decodable {
-    let userId: String?; let username: String?; let action: String?
-    enum CodingKeys: String, CodingKey { case username, action; case userId = "user_id" }
+    let userId: String?; let username: String?; let action: String?; let content: String?
+    enum CodingKeys: String, CodingKey { case username, action, content; case userId = "user_id" }
 }
 private nonisolated struct PresenceFrame: Decodable { let members: [ChatMember]; let participants: [ChatMember] }
 private nonisolated struct UserStatusFrame: Decodable {

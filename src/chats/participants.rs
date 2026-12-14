@@ -67,6 +67,8 @@ impl ParticipantRow {
             user_id: self.user_id,
             username: self.username,
             avatar_emoji: self.avatar_emoji,
+            connected_at: None,
+            last_active_at: None,
         }
     }
 }
