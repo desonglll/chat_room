@@ -5,7 +5,9 @@ struct ChatListView: View {
     @State private var searchText = ""
     @State private var filter: ChatFilter = .all
     @State private var showArchived = false
-    @State private var showNewChatSheet = false
+    @State private var activeNewChatTab: NewChatSheet.Tab?
+    @State private var showAddContactSheet = false
+    @State private var showJoinGroupSheet = false
 
     enum ChatFilter: String, CaseIterable, Identifiable {
         case all = "全部"
@@ -230,18 +232,54 @@ struct ChatListView: View {
             }
 
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Haptics.light()
-                    showNewChatSheet = true
+                Menu {
+                    Button {
+                        Haptics.light()
+                        activeNewChatTab = .direct
+                    } label: {
+                        Label("发起私聊", systemImage: "bubble.right")
+                    }
+
+                    Button {
+                        Haptics.light()
+                        activeNewChatTab = .group
+                    } label: {
+                        Label("新建群组", systemImage: "person.2.badge.plus")
+                    }
+
+                    Button {
+                        Haptics.light()
+                        showAddContactSheet = true
+                    } label: {
+                        Label("添加联系人", systemImage: "person.badge.plus")
+                    }
+
+                    Divider()
+
+                    Button {
+                        Haptics.light()
+                        showJoinGroupSheet = true
+                    } label: {
+                        Label("加入群组 / 发现公开群", systemImage: "link.badge.plus")
+                    }
                 } label: {
-                    Image(systemName: "square.and.pencil")
+                    Image(systemName: "plus")
                         .font(.body.weight(.semibold))
                 }
-                .accessibilityLabel("新建对话")
+                .accessibilityLabel("新建与添加")
             }
         }
-        .sheet(isPresented: $showNewChatSheet) {
-            NewChatSheet()
+        .sheet(item: Binding(
+            get: { activeNewChatTab.map { NewChatTabBox(tab: $0) } },
+            set: { if $0 == nil { activeNewChatTab = nil } }
+        )) { box in
+            NewChatSheet(initialTab: box.tab)
+        }
+        .sheet(isPresented: $showAddContactSheet) {
+            AddContactSheet()
+        }
+        .sheet(isPresented: $showJoinGroupSheet) {
+            JoinGroupSheet()
         }
     }
 
@@ -352,6 +390,11 @@ struct ChatListView: View {
             appState.syncAppBadge()
         }
     }
+}
+
+private struct NewChatTabBox: Identifiable {
+    let tab: NewChatSheet.Tab
+    var id: Int { tab.rawValue }
 }
 
 private struct ConversationSkeletonRow: View {

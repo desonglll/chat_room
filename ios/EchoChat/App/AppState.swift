@@ -43,8 +43,14 @@ final class AppState {
     var chatsById: [String: Chat] = [:]
     var friends: [SocialUser] = []
     var friendRequests: [FriendRequestView] = []
+    var outgoingFriendRequests: [FriendRequestView] = []
+    var groupInvitations: [PendingGroupInvitation] = []
     var userStatuses: [String: UserStatus] = [:]
     var isLoadingChats = false
+
+    var pendingSocialCount: Int {
+        friendRequests.count + groupInvitations.count
+    }
 
     // Navigation & routing
     var selectedTab: Int = 0
@@ -149,6 +155,8 @@ final class AppState {
         chatsById = [:]
         friends = []
         friendRequests = []
+        outgoingFriendRequests = []
+        groupInvitations = []
         navigationPath = NavigationPath()
         activeChatId = nil
         draftsByRoomId = [:]
@@ -189,11 +197,15 @@ final class AppState {
         guard !token.isEmpty else { return }
         do {
             async let f = api.listFriends(token: token)
-            async let reqs = api.listFriendRequests(token: token, direction: "incoming")
+            async let inReqs = api.listFriendRequests(token: token, direction: "incoming")
+            async let outReqs = api.listFriendRequests(token: token, direction: "outgoing")
+            async let invites = try? api.listMyInvitations(token: token)
             async let statuses = api.friendStatuses(token: token)
-            let (loadedFriends, loadedReqs, loadedStatuses) = try await (f, reqs, statuses)
+            let (loadedFriends, loadedIn, loadedOut, loadedInvites, loadedStatuses) = try await (f, inReqs, outReqs, invites, statuses)
             friends = loadedFriends
-            friendRequests = loadedReqs
+            friendRequests = loadedIn
+            outgoingFriendRequests = loadedOut
+            groupInvitations = loadedInvites ?? []
             for entry in loadedStatuses { userStatuses[entry.userId] = entry.status }
         } catch {
             // Non-fatal.

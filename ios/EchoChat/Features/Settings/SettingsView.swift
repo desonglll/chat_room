@@ -58,6 +58,13 @@ struct SettingsView: View {
             }
 
             Section("账号与安全") {
+                if let username = appState.currentUser?.username,
+                   let shareURL = URL(string: "\(EchoConfig.serverOrigin)/add/@\(username)") {
+                    ShareLink(item: shareURL, subject: Text("在 Echo Chat 添加我为好友")) {
+                        Label("分享我的加好友链接", systemImage: "qrcode")
+                    }
+                }
+
                 Button {
                     showUsernameEditor = true
                 } label: {
@@ -85,6 +92,24 @@ struct SettingsView: View {
                     }
                 }
                 .foregroundStyle(.primary)
+
+                NavigationLink {
+                    PrivacySettingsView()
+                } label: {
+                    Label("隐私设置", systemImage: "hand.raised.square.fill")
+                }
+
+                NavigationLink {
+                    BlockedUsersView()
+                } label: {
+                    Label("黑名单管理", systemImage: "person.slash.fill")
+                }
+
+                NavigationLink {
+                    DeviceSessionsView()
+                } label: {
+                    Label("已登录设备", systemImage: "laptopcomputer.and.iphone")
+                }
             }
 
             Section("通知与推送") {

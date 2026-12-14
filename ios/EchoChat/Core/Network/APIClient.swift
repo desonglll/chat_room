@@ -198,6 +198,7 @@ nonisolated struct APIClient: Sendable {
         token: String,
         title: String,
         description: String = "",
+        joinPolicy: String = "open",
         memberUsernames: [String] = []
     ) async throws -> Chat {
         struct Payload: Encodable {
@@ -215,12 +216,78 @@ nonisolated struct APIClient: Sendable {
             body: Payload(
                 title: title,
                 password: nil,
-                join_policy: "open",
+                join_policy: joinPolicy,
                 description: description,
                 chat_type: "group",
                 member_usernames: memberUsernames
             )
         )
+    }
+
+    func discoverChats(token: String) async throws -> [Chat] {
+        try await json("GET", path: "/api/chats/discover", token: token)
+    }
+
+    func requestChatJoin(token: String, chatId: String, password: String? = nil) async throws -> ChatMembership {
+        struct Payload: Encodable { let password: String? }
+        return try await json("POST", path: "/api/chats/\(chatId)/join-requests", token: token, body: Payload(password: password))
+    }
+
+    func listMyInvitations(token: String) async throws -> [PendingGroupInvitation] {
+        try await json("GET", path: "/api/users/me/invitations", token: token)
+    }
+
+    func declineMyInvitation(token: String, roomId: String) async throws {
+        try await send("DELETE", path: "/api/users/me/invitations/\(roomId)", token: token)
+    }
+
+    func updateChatMember(token: String, chatId: String, userId: String, action: String, role: String? = nil) async throws -> ChatMembership {
+        struct Payload: Encodable { let action: String; let role: String? }
+        return try await json(
+            "PATCH",
+            path: "/api/chats/\(chatId)/members/\(userId)",
+            token: token,
+            body: Payload(action: action, role: role)
+        )
+    }
+
+    func setChatNickname(token: String, chatId: String, nickname: String) async throws -> ChatMembership {
+        struct Payload: Encodable { let nickname: String }
+        return try await json("PATCH", path: "/api/chats/\(chatId)/members/me", token: token, body: Payload(nickname: nickname))
+    }
+
+    func setConversationAlias(token: String, chatId: String, alias: String) async throws {
+        struct Payload: Encodable { let alias: String }
+        try await send("PUT", path: "/api/conversations/\(chatId)/alias", token: token, body: Payload(alias: alias))
+    }
+
+    func listInviteLinks(token: String, chatId: String) async throws -> InviteLinksView {
+        try await json("GET", path: "/api/chats/\(chatId)/invite-links", token: token)
+    }
+
+    func createInviteLink(token: String, chatId: String, title: String = "", requiresApproval: Bool = false) async throws -> InviteLink {
+        struct Payload: Encodable {
+            let title: String
+            let expires_at: String?
+            let usage_limit: Int?
+            let requires_approval: Bool
+        }
+        return try await json(
+            "POST",
+            path: "/api/chats/\(chatId)/invite-links",
+            token: token,
+            body: Payload(title: title, expires_at: nil, usage_limit: nil, requires_approval: requiresApproval)
+        )
+    }
+
+    func previewInviteLink(token: String, inviteToken: String) async throws -> InvitePreview {
+        let encoded = inviteToken.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? inviteToken
+        return try await json("GET", path: "/api/invite-links/\(encoded)", token: token)
+    }
+
+    func joinByInviteLink(token: String, inviteToken: String) async throws -> InviteJoinResult {
+        let encoded = inviteToken.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? inviteToken
+        return try await json("POST", path: "/api/invite-links/\(encoded)/join", token: token)
     }
 
     func updateChat(token: String, chatId: String, title: String, description: String) async throws -> Chat {
@@ -396,8 +463,71 @@ nonisolated struct APIClient: Sendable {
         )
     }
 
+    func cancelFriendRequest(token: String, userId: String) async throws {
+        try await send("DELETE", path: "/api/friend-requests/\(userId)", token: token)
+    }
+
+    func removeFriend(token: String, userId: String) async throws {
+        try await send("DELETE", path: "/api/friends/\(userId)", token: token)
+    }
+
+    func setFriendRemark(token: String, userId: String, remark: String) async throws {
+        struct Payload: Encodable { let remark: String }
+        try await send("PUT", path: "/api/friends/\(userId)/remark", token: token, body: Payload(remark: remark))
+    }
+
+    func listBlocks(token: String) async throws -> [SocialUser] {
+        try await json("GET", path: "/api/blocks", token: token)
+    }
+
+    func blockUser(token: String, userId: String) async throws {
+        try await send("PUT", path: "/api/blocks/\(userId)", token: token)
+    }
+
+    func unblockUser(token: String, userId: String) async throws {
+        try await send("DELETE", path: "/api/blocks/\(userId)", token: token)
+    }
+
+    func lookupUserByUsername(token: String, username: String) async throws -> SocialUser {
+        let cleaned = username.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "@", with: "")
+        let encoded = cleaned.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleaned
+        return try await json("GET", path: "/api/users/by-username/\(encoded)", token: token)
+    }
+
     func searchUsers(token: String, query: String) async throws -> [SocialUser] {
         try await json("GET", path: "/api/users/search", token: token, query: [("q", query), ("limit", "20")])
+    }
+
+    // MARK: - Sessions & Privacy
+
+    func listDeviceSessions(token: String) async throws -> [DeviceSession] {
+        try await json("GET", path: "/api/users/me/sessions", token: token)
+    }
+
+    func revokeDeviceSession(token: String, sessionId: String) async throws {
+        try await send("DELETE", path: "/api/users/me/sessions/\(sessionId)", token: token)
+    }
+
+    func revokeOtherDeviceSessions(token: String) async throws {
+        try await send("DELETE", path: "/api/users/me/sessions/others", token: token)
+    }
+
+    func getPrivacySettings(token: String) async throws -> PrivacySettingsResponse {
+        try await json("GET", path: "/api/users/me/privacy", token: token)
+    }
+
+    func updatePrivacyRule(token: String, key: String, tier: String, allowIds: [String] = [], denyIds: [String] = []) async throws -> PrivacyRule {
+        struct Payload: Encodable {
+            let tier: String
+            let allow_user_ids: [String]
+            let deny_user_ids: [String]
+        }
+        return try await json(
+            "PUT",
+            path: "/api/users/me/privacy/\(key)",
+            token: token,
+            body: Payload(tier: tier, allow_user_ids: allowIds, deny_user_ids: denyIds)
+        )
     }
 
     func openDirectChat(token: String, userId: String) async throws -> String {

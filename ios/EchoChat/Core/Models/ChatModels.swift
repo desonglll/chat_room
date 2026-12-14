@@ -237,3 +237,71 @@ nonisolated struct GroupLockStatus: Codable, Sendable, Hashable {
         case canUnlock = "can_unlock"
     }
 }
+
+nonisolated struct InviteLink: Codable, Sendable, Identifiable, Hashable {
+    let id: String
+    let chatId: String
+    let token: String
+    let title: String
+    let usageLimit: Int?
+    let usageCount: Int
+    let requiresApproval: Bool
+    let isPrimary: Bool
+    let state: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, token, title, state
+        case chatId = "chat_id"
+        case usageLimit = "usage_limit"
+        case usageCount = "usage_count"
+        case requiresApproval = "requires_approval"
+        case isPrimary = "is_primary"
+    }
+
+    var shareURLString: String {
+        "\(EchoConfig.serverOrigin)/joinchat/\(token)"
+    }
+}
+
+nonisolated struct InviteLinksView: Codable, Sendable {
+    let links: [InviteLink]
+    let canReview: Bool
+    let canManageOthers: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case links
+        case canReview = "can_review"
+        case canManageOthers = "can_manage_others"
+    }
+}
+
+nonisolated struct InvitePreview: Codable, Sendable {
+    let title: String
+    let description: String
+    let avatarEmoji: String
+    let chatType: String
+    let memberCount: Int
+    let requiresApproval: Bool
+    let membershipStatus: String?
+    let chatId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case title, description
+        case avatarEmoji = "avatar_emoji"
+        case chatType = "chat_type"
+        case memberCount = "member_count"
+        case requiresApproval = "requires_approval"
+        case membershipStatus = "membership_status"
+        case chatId = "chat_id"
+    }
+}
+
+nonisolated struct InviteJoinResult: Codable, Sendable {
+    let status: String
+    let chatId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case status
+        case chatId = "chat_id"
+    }
+}

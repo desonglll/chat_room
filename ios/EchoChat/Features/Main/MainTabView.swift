@@ -30,7 +30,7 @@ struct MainTabView: View {
             .tabItem {
                 Label("联系人", systemImage: "person.2.fill")
             }
-            .badge(appState.friendRequests.count)
+            .badge(appState.pendingSocialCount)
             .tag(1)
 
             NavigationStack {

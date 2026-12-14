@@ -133,3 +133,83 @@ nonisolated struct UserStatusEntry: Codable, Sendable, Hashable {
         case status
     }
 }
+
+nonisolated struct DeviceSession: Codable, Sendable, Identifiable, Hashable {
+    let id: String
+    let deviceName: String
+    let ipHint: String?
+    let createdAt: String
+    let lastUsedAt: String
+    let expiresAt: String
+    let current: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, current
+        case deviceName = "device_name"
+        case ipHint = "ip_hint"
+        case createdAt = "created_at"
+        case lastUsedAt = "last_used_at"
+        case expiresAt = "expires_at"
+    }
+}
+
+nonisolated struct PrivacyUser: Codable, Sendable, Identifiable, Hashable {
+    let id: String
+    let username: String
+    let avatarEmoji: String
+    let displayName: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, username
+        case avatarEmoji = "avatar_emoji"
+        case displayName = "display_name"
+    }
+}
+
+nonisolated struct PrivacyRule: Codable, Sendable, Identifiable, Hashable {
+    let key: String
+    var tier: String
+    let allowUsers: [PrivacyUser]
+    let denyUsers: [PrivacyUser]
+
+    var id: String { key }
+
+    enum CodingKeys: String, CodingKey {
+        case key, tier
+        case allowUsers = "allow_users"
+        case denyUsers = "deny_users"
+    }
+
+    var localizedTitle: String {
+        switch key {
+        case "last_seen": "最后上线与在线状态"
+        case "profile_photo": "头像可见范围"
+        case "forwards": "转发消息关联我的账号"
+        case "group_invites": "谁可以拉我进群"
+        case "voice_messages": "谁可以给我发语音"
+        default: key
+        }
+    }
+}
+
+nonisolated struct PrivacySettingsResponse: Codable, Sendable {
+    let rules: [PrivacyRule]
+}
+
+nonisolated struct PendingGroupInvitation: Codable, Sendable, Identifiable, Hashable {
+    let roomId: String
+    let roomName: String
+    let avatarEmoji: String?
+    let inviterName: String?
+    let createdAt: String?
+
+    var id: String { roomId }
+
+    enum CodingKeys: String, CodingKey {
+        case roomId = "room_id"
+        case roomName = "room_name"
+        case avatarEmoji = "avatar_emoji"
+        case inviterName = "inviter_name"
+        case createdAt = "created_at"
+    }
+}

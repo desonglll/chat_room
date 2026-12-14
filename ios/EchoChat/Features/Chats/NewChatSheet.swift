@@ -16,16 +16,21 @@ struct NewChatSheet: View {
         }
     }
 
-    @State private var tab: Tab = .direct
+    @State private var tab: Tab
     @State private var searchQuery = ""
     @State private var searchResults: [SocialUser] = []
     @State private var isSearching = false
 
     @State private var groupTitle = ""
     @State private var groupDescription = ""
+    @State private var joinPolicy = "open"
     @State private var selectedUsernames: Set<String> = []
     @State private var isCreating = false
     @State private var errorMessage: String?
+
+    init(initialTab: Tab = .direct) {
+        self._tab = State(initialValue: initialTab)
+    }
 
     var body: some View {
         NavigationStack {
@@ -70,7 +75,7 @@ struct NewChatSheet: View {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
-                    TextField("搜索 @用户名 或昵称", text: $searchQuery)
+                    TextField("输入 @用户名 或昵称发起私聊", text: $searchQuery)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .submitLabel(.search)
@@ -81,7 +86,8 @@ struct NewChatSheet: View {
                 }
             }
             .onChange(of: searchQuery) { _, newValue in
-                if newValue.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2 {
+                let clean = newValue.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "@", with: "")
+                if clean.count >= 2 {
                     Task { await runSearch() }
                 } else {
                     searchResults = []
@@ -101,6 +107,14 @@ struct NewChatSheet: View {
                     ForEach(appState.friends) { user in
                         userDirectRow(user)
                     }
+                }
+            } else if searchResults.isEmpty {
+                Section {
+                    ContentUnavailableView(
+                        "输入 @用户名 即可发起对话",
+                        systemImage: "person.badge.plus",
+                        description: Text("你也可以先在「联系人 → 添加联系人」中加对方为好友")
+                    )
                 }
             }
         }
@@ -140,6 +154,10 @@ struct NewChatSheet: View {
             Section("群组信息") {
                 TextField("群组名称（必填）", text: $groupTitle)
                 TextField("群简介（选填）", text: $groupDescription)
+                Picker("入群方式", selection: $joinPolicy) {
+                    Text("开放加入").tag("open")
+                    Text("需管理员审核").tag("approval")
+                }
             }
 
             if !appState.friends.isEmpty {
@@ -189,11 +207,20 @@ struct NewChatSheet: View {
     }
 
     private func runSearch() async {
-        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return }
+        let clean = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "@", with: "")
+        guard !clean.isEmpty else { return }
         isSearching = true
         defer { isSearching = false }
-        searchResults = (try? await appState.api.searchUsers(token: appState.token, query: q)) ?? []
+        var found: [SocialUser] = []
+        if let exact = try? await appState.api.lookupUserByUsername(token: appState.token, username: clean) {
+            found.append(exact)
+        }
+        if let list = try? await appState.api.searchUsers(token: appState.token, query: clean) {
+            for item in list where !found.contains(where: { $0.id == item.id }) {
+                found.append(item)
+            }
+        }
+        searchResults = found
     }
 
     private func openDirect(with user: SocialUser) async {
@@ -205,7 +232,7 @@ struct NewChatSheet: View {
             appState.openChat(roomId: roomId)
         } catch {
             Haptics.error()
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
@@ -220,6 +247,7 @@ struct NewChatSheet: View {
                 token: appState.token,
                 title: title,
                 description: groupDescription.trimmingCharacters(in: .whitespacesAndNewlines),
+                joinPolicy: joinPolicy,
                 memberUsernames: Array(selectedUsernames)
             )
             Haptics.success()
