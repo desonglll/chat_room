@@ -14,6 +14,7 @@ import { useStore } from 'zustand/react'
 import {
   blurNativeComposer,
   configureNativeComposer,
+  focusNativeComposer,
   hideNativeComposer,
   readNativeComposerTheme,
   subscribeNativeComposerEvents,
@@ -44,6 +45,7 @@ export interface NativeComposerBridgeOptions {
   onTextChange(text: string, selection: TextSelection): void
   onSend(): void
   onToggleEmoji(): void
+  onCloseEmoji(): void
   onCancelBar(): void
   onJumpTo(messageId: string): void
 }
@@ -108,6 +110,7 @@ export function useNativeComposerBridge(options: NativeComposerBridgeOptions): N
   // Subscribe to native composer text/send/action events while mounted in a native chat.
   useEffect(() => {
     if (!supported) return
+    let wasKeyboardOpen = false
     return subscribeNativeComposerEvents({
       onTextChange: ({ text, selectionStart, selectionEnd }) => {
         callbacksRef.current.onTextChange(text, { start: selectionStart, end: selectionEnd })
@@ -118,13 +121,28 @@ export function useNativeComposerBridge(options: NativeComposerBridgeOptions): N
       onAction: ({ action }: { action: NativeComposerAction }) => {
         const cur = callbacksRef.current
         if (action === 'attach') setAttachSeq((seq) => seq + 1)
-        else if (action === 'toggleEmoji') cur.onToggleEmoji()
-        else if (action === 'voice') setVoiceFallbackOpen(true)
+        else if (action === 'toggleEmoji') {
+          if (cur.emojiOpen) {
+            cur.onToggleEmoji()
+            void focusNativeComposer()
+          } else {
+            void blurNativeComposer()
+            cur.onToggleEmoji()
+          }
+        } else if (action === 'voice') setVoiceFallbackOpen(true)
         else if (action === 'barCancel') cur.onCancelBar()
         else if (action === 'sendMenu') setSendMenuOpen(true)
         else if (action === 'barTap' && (cur.bar.kind === 'reply' || cur.bar.kind === 'edit')) {
           cur.onJumpTo(cur.bar.messageId)
         }
+      },
+      onHeightChange: ({ keyboardOpen }) => {
+        // When the user taps the native text field to type, dismiss the emoji panel so it
+        // never floats awkwardly over the rising keyboard (Telegram iOS/Android behavior).
+        if (keyboardOpen && !wasKeyboardOpen && callbacksRef.current.emojiOpen) {
+          callbacksRef.current.onCloseEmoji()
+        }
+        wasKeyboardOpen = keyboardOpen
       },
     })
   }, [supported])

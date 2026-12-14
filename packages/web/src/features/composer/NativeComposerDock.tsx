@@ -130,7 +130,7 @@ export function NativeComposerDock({
           onClose={onCloseEmoji}
           anchor={emojiAnchorRef}
           insideRefs={[emojiAnchorRef]}
-          placement="top-end"
+          placement="top"
           offset={6}
           surface="panel"
           focus="none"
@@ -223,6 +223,7 @@ export function NativeComposerHost(props: NativeComposerHostProps) {
     },
     onSend: props.onSend,
     onToggleEmoji: props.onToggleEmoji,
+    onCloseEmoji: props.onCloseEmoji,
     onCancelBar: props.onCancelBar,
     onJumpTo: props.onJumpTo,
   })

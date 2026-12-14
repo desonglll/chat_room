@@ -6,9 +6,17 @@
   display: flex;
   flex-direction: column;
   width: calc(var(--tg-space-20) * 4.5);
-  max-width: 92vw;
+  max-width: calc(100vw - var(--tg-space-4));
   height: calc(var(--tg-space-20) * 5.25);
-  max-height: min(65dvh, calc(var(--tg-viewport-height, 100dvh) - var(--tg-space-20)));
+  max-height: min(65dvh, calc(100dvh - var(--tg-header-height) - env(safe-area-inset-top) - var(--tg-space-6)));
+}
+
+@media (max-width: 640px) {
+  .tg-media-panel {
+    width: min(calc(100vw - var(--tg-space-4)), calc(var(--tg-space-20) * 5));
+    height: min(50dvh, calc(100dvh - var(--tg-header-height) - env(safe-area-inset-top) - var(--tg-space-6)), 360px);
+    max-height: min(54dvh, calc(100dvh - var(--tg-header-height) - env(safe-area-inset-top) - var(--tg-space-6)));
+  }
 }
 
 .tg-media-panel > div,
@@ -39,8 +47,10 @@
 }
 
 .tg-media-panel .tg-compose__emoji,
-.tg-media-panel .tg-compose__emoji-picker {
+.tg-media-panel .tg-compose__emoji-picker,
+.tg-media-panel .tg-compose__emoji--custom {
   width: 100%;
+  max-width: 100%;
   min-width: 0;
   height: 100%;
   min-height: 0;

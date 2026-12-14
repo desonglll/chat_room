@@ -45,7 +45,7 @@
 }
 
 .tg-compose__native-anchor--emoji {
-  inset-inline-end: 60px;
+  inset-inline-start: 50%;
 }
 
 .tg-compose__native-anchor--send {

@@ -92,13 +92,22 @@ export function useAnchoredPosition(options: AnchoredPositionOptions): AnchoredP
     window.addEventListener('resize', measure)
     vv?.addEventListener('resize', measure)
     vv?.addEventListener('scroll', measure)
+    // Lazy-loaded or dynamic floating panels (e.g. MediaPanel / EmojiPanel) mount at 0×0 while
+    // suspended and grow once loaded; observe their box so `placeFloating` repositions them.
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => measure())
+      if (floatingRef.current) observer.observe(floatingRef.current)
+      if (anchor !== null && !('x' in anchor) && anchor.current) observer.observe(anchor.current)
+    }
     return () => {
+      observer?.disconnect()
       window.removeEventListener('scroll', measure, true)
       window.removeEventListener('resize', measure)
       vv?.removeEventListener('resize', measure)
       vv?.removeEventListener('scroll', measure)
     }
-  }, [active, measure])
+  }, [active, anchor, floatingRef, measure])
 
   return position
 }
