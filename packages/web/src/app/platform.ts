@@ -49,15 +49,13 @@ export const browserFetch: FetchLike = async (path, init) => {
   const contentType = response.headers.get('content-type') ?? ''
   if (!contentType.includes('application/json')) return response
   const rawJson = response.json.bind(response)
-  return new Proxy(response, {
-    get(target, prop, receiver) {
-      if (prop === 'json') {
-        return async () => rewriteMediaPaths(await rawJson())
-      }
-      const member = Reflect.get(target, prop, receiver)
-      return typeof member === 'function' ? member.bind(target) : member
-    },
+  // Define on the real Response instance (not a Proxy) because JavaScriptCore / iOS WKWebView
+  // rejects invoking native Response getters (`ok`, `status`, `headers`) on a Proxy receiver.
+  Object.defineProperty(response, 'json', {
+    value: async () => rewriteMediaPaths(await rawJson()),
+    configurable: true,
   })
+  return response
 }
 
 /** `localStorage` behind try/catch so restricted windows still boot cleanly. */

@@ -8,6 +8,7 @@ import {
   serverOrigin,
   setServerOrigin,
 } from './origin'
+import { browserFetch } from './platform'
 
 const origWindow = globalThis.window
 
@@ -65,5 +66,36 @@ describe('server origin resolution', () => {
     expect(window.localStorage.getItem(SERVER_ORIGIN_STORAGE_KEY)).toBe('https://staging.example.com')
     expect(resolveServerUrl('/api/users/me')).toBe('https://staging.example.com/api/users/me')
     expect(setServerOrigin('javascript:alert(1)')).toBe('https://chat.sd-machine.online')
+  })
+
+  test('browserFetch preserves real Response getters in JavaScriptCore/iOS WKWebView while rewriting media URLs', async () => {
+    installWindow('capacitor://localhost', true)
+    let requestedUrl = ''
+    ;(globalThis.window as unknown as { fetch: typeof fetch }).fetch = (async (input: string | URL | Request) => {
+      requestedUrl = String(input)
+      return new Response(
+        JSON.stringify({
+          user: { avatar_emoji: '/api/users/u1/avatar?v=1' },
+          download_url: '/api/attachments/a1?key=k1',
+          external: 'https://cdn.example.com/x.png',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )
+    }) as typeof fetch
+
+    const res = await browserFetch('/api/users/login', { method: 'POST' })
+    expect(requestedUrl).toBe('https://chat.sd-machine.online/api/users/login')
+    expect(res instanceof Response).toBe(true)
+    expect(res.ok).toBe(true)
+    expect(res.status).toBe(200)
+    expect((await res.clone().text()).length).toBeGreaterThan(0)
+    const body = (await res.json()) as {
+      user: { avatar_emoji: string }
+      download_url: string
+      external: string
+    }
+    expect(body.user.avatar_emoji).toBe('https://chat.sd-machine.online/api/users/u1/avatar?v=1')
+    expect(body.download_url).toBe('https://chat.sd-machine.online/api/attachments/a1?key=k1')
+    expect(body.external).toBe('https://cdn.example.com/x.png')
   })
 })
