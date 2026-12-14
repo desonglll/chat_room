@@ -31,6 +31,7 @@ impl FcmSender {
         let private_key = PKey::private_key_from_pem(config.private_key_pem().as_bytes())
             .map_err(|err| anyhow::anyhow!("invalid FCM RSA private key PEM: {err}"))?;
         let client = reqwest::Client::builder()
+            .use_rustls_tls()
             .timeout(Duration::from_secs(timeout_secs))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
@@ -152,6 +153,7 @@ pub(crate) struct ApnsSender {
     key_id: String,
     bundle_id: String,
     base_url: &'static str,
+    fallback_url: &'static str,
     private_key: PKey<Private>,
     jwt_cache: Mutex<Option<CachedToken>>,
 }
@@ -160,16 +162,18 @@ impl ApnsSender {
     pub(crate) fn new(config: &ApnsPushConfig, timeout_secs: u64) -> anyhow::Result<Self> {
         let private_key = PKey::private_key_from_pem(config.private_key_pem().as_bytes())
             .map_err(|err| anyhow::anyhow!("invalid APNs P-256 private key PEM: {err}"))?;
-        // reqwest negotiates HTTP/2 over TLS ALPN automatically with the `http2` feature;
-        // do NOT set `http2_prior_knowledge()` on HTTPS endpoints because it skips ALPN.
+        // Apple APNs strictly requires HTTP/2 over TLS ALPN (`h2`).
+        // Force `use_rustls_tls()` because `native-tls` does not negotiate `h2` ALPN on Linux.
         let client = reqwest::Client::builder()
+            .use_rustls_tls()
+            .http2_adaptive_window(true)
             .timeout(Duration::from_secs(timeout_secs))
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
-        let base_url = if config.sandbox {
-            "https://api.sandbox.push.apple.com"
+        let (base_url, fallback_url) = if config.sandbox {
+            ("https://api.sandbox.push.apple.com", "https://api.push.apple.com")
         } else {
-            "https://api.push.apple.com"
+            ("https://api.push.apple.com", "https://api.sandbox.push.apple.com")
         };
         Ok(Self {
             client,
@@ -177,6 +181,7 @@ impl ApnsSender {
             key_id: config.key_id.trim().to_owned(),
             bundle_id: config.bundle_id.trim().to_owned(),
             base_url,
+            fallback_url,
             private_key,
             jwt_cache: Mutex::new(None),
         })
@@ -202,7 +207,6 @@ impl ApnsSender {
             tracing::warn!("APNs provider JWT signing failed");
             return PushSendOutcome::Retryable;
         };
-        let url = format!("{}/3/device/{}", self.base_url, device_token);
         let mut aps = json!({
             "alert": {
                 "title": payload.title,
@@ -219,33 +223,61 @@ impl ApnsSender {
             "url": payload.url,
             "tag": payload.tag,
         });
-        match self
+        let collapse_id: String = payload.tag.chars().take(60).collect();
+
+        match self.post_apns(self.base_url, device_token, &jwt, &collapse_id, &body).await {
+            Ok((status, _)) if status.is_success() => PushSendOutcome::Delivered,
+            Ok((status, text))
+                if status == reqwest::StatusCode::BAD_REQUEST && text.contains("BadDeviceToken") =>
+            {
+                match self.post_apns(self.fallback_url, device_token, &jwt, &collapse_id, &body).await {
+                    Ok((fb_status, _)) if fb_status.is_success() => PushSendOutcome::Delivered,
+                    Ok((fb_status, fb_text)) => {
+                        let outcome = classify_apns_error(fb_status, &fb_text);
+                        tracing::warn!(status = %fb_status, outcome = ?outcome, reason = %fb_text, "APNs rejected on primary and fallback");
+                        outcome
+                    }
+                    Err(err) => {
+                        tracing::warn!("APNs fallback transport error: {err:#} (source: {:?})", std::error::Error::source(&err));
+                        PushSendOutcome::Retryable
+                    }
+                }
+            }
+            Ok((status, text)) => {
+                let outcome = classify_apns_error(status, &text);
+                tracing::warn!(status = %status, outcome = ?outcome, reason = %text, "APNs delivery rejected");
+                outcome
+            }
+            Err(err) => {
+                tracing::warn!("APNs delivery transport error: {err:#} (source: {:?})", std::error::Error::source(&err));
+                PushSendOutcome::Retryable
+            }
+        }
+    }
+
+    async fn post_apns(
+        &self,
+        host: &str,
+        device_token: &str,
+        jwt: &str,
+        collapse_id: &str,
+        body: &serde_json::Value,
+    ) -> Result<(reqwest::StatusCode, String), reqwest::Error> {
+        let url = format!("{host}/3/device/{device_token}");
+        let mut req = self
             .client
             .post(url)
             .bearer_auth(jwt)
             .header("apns-topic", &self.bundle_id)
             .header("apns-push-type", "alert")
-            .header("apns-priority", "10")
-            .header("apns-collapse-id", &payload.tag)
-            .json(&body)
-            .send()
-            .await
-        {
-            Ok(resp) if resp.status().is_success() => PushSendOutcome::Delivered,
-            Ok(resp) => {
-                let status = resp.status();
-                let text = resp.text().await.unwrap_or_default();
-                let outcome = classify_apns_error(status, &text);
-                if outcome == PushSendOutcome::Retryable {
-                    tracing::warn!("APNs delivery failed with HTTP {status}");
-                }
-                outcome
-            }
-            Err(err) => {
-                tracing::warn!("APNs delivery transport error: {err}");
-                PushSendOutcome::Retryable
-            }
+            .header("apns-priority", "10");
+        if !collapse_id.is_empty() {
+            req = req.header("apns-collapse-id", collapse_id);
         }
+        let resp = req.json(body).send().await?;
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        Ok((status, text))
     }
 }
 

@@ -34,7 +34,7 @@ futures-util = { version = "0.3", default-features = false }
 chrono = { version = "0.4", features = ["serde"] }
 tokio-tungstenite = "0.23"
 clap = { version = "4", features = ["derive"] }
-reqwest = { version = "0.12", features = ["json", "multipart", "http2"] }
+reqwest = { version = "0.12", features = ["json", "multipart", "http2", "rustls-tls-native-roots"] }
 openssl = "0.10"
 anyhow = "1"
 base64 = "0.22"
