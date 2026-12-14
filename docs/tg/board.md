@@ -14,6 +14,7 @@
 > 2026-12-11 · OP-202 用户名/用户添加流程修复、前端 UI 全面打磨与群组紧急锁定已完成上线（提交 `1b6d9f0`，发布镜像 `echo-chat-server:1b6d9f0`，域名 `https://chat.sd-machine.online`，线上冒烟 3/3 全绿并已清理临时账号）。详见 `docs/devlog/OP-202.md`。
 > 2026-12-11 · OP-203 手机端全面 UI 与防下拉刷新适配 + 浏览器通知与三档提醒详细程度升级已完成上线（提交 `5e57fa1`，发布镜像 `echo-chat-server:5e57fa1`，域名 `https://chat.sd-machine.online`，线上 VAPID 已启用且 3 档订阅/查询/更新/退订冒烟通过并清理临时账号）。详见 `docs/devlog/OP-203.md`。
 > 2026-12-12 · OP-204 图片/文件上传实时进度条与断流保护修复已完成上线（提交 `7aeea6e`，发布镜像 `echo-chat-server:7aeea6e`，域名 `https://chat.sd-machine.online`，真实 Chrome 限速 600 KB/s 实测 2.4 MB JPEG 上传观测到 28 个平滑递增进度点 `0% -> 3% -> ... -> 96% -> 201 完成` 并自动清理临时账号）。详见 `docs/devlog/OP-204.md`。
+> 2026-12-14 · OP-205 Telegram 级 Web 聊天体验全面优化（输入法防误发/粘贴/草稿/发送弹窗、新消息滚动/吸底防误拉/未读分隔线/失败重发、左滑回复/双击回复/代码块复制/群内高亮搜索/i18n 与右键菜单修复）已完成上线（主提交 `1664bc3` + 线上实测吸底防误拉修复 `342f97f`，发布镜像 `echo-chat-server:342f97f`，域名 `https://chat.sd-machine.online`，真实 Chrome 桌面+移动端全量端到端验收通过、0 未捕获异常并清理临时账号）。详见 `docs/devlog/OP-205.md`。
 
 ### 已知抖动测试
 
