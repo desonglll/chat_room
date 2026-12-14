@@ -10,9 +10,14 @@ import { authStore } from '@tg/core'
 import { useStore } from 'zustand/react'
 import { createBrowserRouter, Navigate, useLocation } from 'react-router-dom'
 import { LoginPage } from '../features/auth/LoginPage'
-import { ForumChatRoute, ForumTopicRoute } from '../features/forum/ForumRoutes'
 import { EmptyChatState } from '../features/shell/EmptyChatState'
 import { WorkspaceShell } from '../features/shell/WorkspaceShell'
+const ForumChatRoute = lazy(() =>
+  import('../features/forum/ForumRoutes').then((m) => ({ default: m.ForumChatRoute })),
+)
+const ForumTopicRoute = lazy(() =>
+  import('../features/forum/ForumRoutes').then((m) => ({ default: m.ForumTopicRoute })),
+)
 
 function safeNextPath(search: string): string {
   const next = new URLSearchParams(search).get('next') ?? ''
@@ -67,6 +72,16 @@ export const appRouter = createBrowserRouter([
     ),
   },
   {
+    path: '/admin',
+    element: (
+      <RequireSession>
+        <Suspense fallback={null}>
+          <AdminPage />
+        </Suspense>
+      </RequireSession>
+    ),
+  },
+  {
     element: (
       <RequireSession>
         <WorkspaceShell />
@@ -74,22 +89,13 @@ export const appRouter = createBrowserRouter([
     ),
     children: [
       { path: '/', element: <EmptyChatState /> },
-      { path: '/chat/:chatId', element: <ForumChatRoute /> },
-      { path: '/chat/:chatId/topic/:topicId', element: <ForumTopicRoute /> },
+      { path: '/chat/:chatId', element: suspended(<ForumChatRoute />) },
+      { path: '/chat/:chatId/topic/:topicId', element: suspended(<ForumTopicRoute />) },
       { path: '/addstickers/:shortName', element: suspended(<StickerSetLinkRoute />) },
       { path: '/joinchat/:token', element: suspended(<JoinChatRoute />) },
       { path: '/public/:username', element: suspended(<PublicChatRoute />) },
       { path: '/add/:username', element: suspended(<AddContactRoute />) },
       { path: '/saved', element: suspended(<SavedMessagesRoute />) },
-      // TG-705: system administration.
-      {
-        path: '/admin',
-        element: (
-          <Suspense fallback={null}>
-            <AdminPage />
-          </Suspense>
-        ),
-      },
       // TG-703: notification center.
       {
         path: '/notifications',

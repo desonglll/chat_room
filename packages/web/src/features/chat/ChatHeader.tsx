@@ -3,7 +3,7 @@
  * and TG-107's status line (typing / members / last seen) under the title, with the
  * connection-state copy taking its place while the socket is not online.
  */
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { ChatSocketStatus } from '@tg/core'
 import { chatListStore, selectChatById, uiStore } from '@tg/core'
 import { Avatar, IconButton } from '@tg/ui'
@@ -12,7 +12,7 @@ import { ChannelSubtitle } from '../channel/ChannelSubtitle'
 import { EmojiStatus } from '../customEmoji/EmojiStatus'
 import { ChatHeaderStatus } from '../presence'
 import { MobileBackButton } from '../shell/MobileBackButton'
-import { GroupLockButton } from './GroupLockScreen'
+const GroupLockButton = lazy(() => import('./GroupLockScreen').then((m) => ({ default: m.GroupLockButton })))
 import { inChatSearchStore } from './inChatSearchStore'
 import { t } from '../../i18n/index'
 
@@ -67,6 +67,12 @@ export function toggleChatInfo(): void {
   const ui = uiStore.getState()
   if (ui.activePanel === 'chatInfo') ui.closePanel()
   else ui.openPanel('chatInfo')
+}
+
+function toggleAiAnalyst(): void {
+  const ui = uiStore.getState()
+  if (ui.activePanel === 'aiAnalyst') ui.closePanel()
+  else ui.openPanel('aiAnalyst')
 }
 
 export function ChatHeader({
@@ -140,6 +146,11 @@ export function ChatHeader({
           </button>
         ) : null}
         {!isLocked ? (
+          <IconButton label="AI 会话分析与问答" variant="plain" onClick={toggleAiAnalyst}>
+            <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1 }}>✨</span>
+          </IconButton>
+        ) : null}
+        {!isLocked ? (
           <IconButton
             label={t('w.ux.searchInChat')}
             variant="plain"
@@ -152,7 +163,11 @@ export function ChatHeader({
             <HeaderSearchIcon />
           </IconButton>
         ) : null}
-        {canEmergencyLock ? <GroupLockButton chatId={chatId} variant="icon" /> : null}
+        {canEmergencyLock ? (
+          <Suspense fallback={null}>
+            <GroupLockButton chatId={chatId} variant="icon" />
+          </Suspense>
+        ) : null}
         <IconButton label={t('w.ux.toggleInfo')} variant="plain" onClick={() => toggleChatInfo()}>
           <HeaderInfoIcon />
         </IconButton>

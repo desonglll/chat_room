@@ -17,7 +17,7 @@ pub(super) async fn generate_answer(
     execution: &AiRunExecution,
 ) -> anyhow::Result<()> {
     let assistant = execution
-        .assistant(&state.config.ai)
+        .assistant(&state.ai_gateway_snapshot())
         .ok_or_else(|| anyhow::anyhow!("AI assistant is disabled"))?;
     let mut progress = RunProgress::new();
 

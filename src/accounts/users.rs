@@ -85,7 +85,8 @@ impl AppState {
         let row: Option<UserCredentialRow> = with_pool!(self, |pool| {
             sqlx::query_as(
                 "SELECT id, username, avatar_emoji, display_name, signature, homepage, \
-                     created_at, password_hash FROM users WHERE LOWER(username) = LOWER($1)",
+                     created_at, password_hash FROM users \
+                     WHERE LOWER(username) = LOWER($1) AND disabled_at IS NULL",
             )
             .bind(username)
             .fetch_optional(pool)
@@ -190,10 +191,10 @@ impl AppState {
         }
         let row: Option<SessionUserRow> = with_pool!(self, |pool| {
             sqlx::query_as(
-                "SELECT users.id, users.username, users.avatar_emoji, users.display_name, \
-                 users.signature, users.homepage, users.created_at, sessions.expires_at FROM sessions \
-                 JOIN users ON users.id = sessions.user_id \
-                 WHERE sessions.id = $1 AND sessions.expires_at > $2",
+                 "SELECT users.id, users.username, users.avatar_emoji, users.display_name, \
+                  users.signature, users.homepage, users.created_at, sessions.expires_at FROM sessions \
+                  JOIN users ON users.id = sessions.user_id \
+                  WHERE sessions.id = $1 AND sessions.expires_at > $2 AND users.disabled_at IS NULL",
             )
             .bind(token)
             .bind(now)

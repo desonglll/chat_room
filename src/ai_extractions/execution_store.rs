@@ -3,7 +3,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::{
-    ai::{AiAssistant, AiConfig},
+    ai::AiAssistant,
     state::{with_pool, AppState},
 };
 
@@ -32,16 +32,28 @@ pub(super) struct ExtractionExecution {
 }
 
 impl ExtractionExecution {
-    pub(super) fn assistant(&self, defaults: &AiConfig) -> Option<AiAssistant> {
-        let mut config = defaults.clone();
+    pub(super) fn assistant(
+        &self,
+        gateway: &crate::ai::RuntimeAiGateway,
+    ) -> Option<AiAssistant> {
+        let mut config = gateway.effective_config.clone();
+        config.enabled = true;
         config.provider = self.provider.clone();
         config.model = self.model.clone();
         config.fast_model = None;
         config.base_url = (!self.base_url.is_empty()).then(|| self.base_url.clone());
         config.api_key_env = self.api_key_env.clone();
-        config
-            .resolved_api_key()
-            .map(|key| AiAssistant::new(&config, key))
+        let key = if !self.api_key_env.trim().is_empty() {
+            config
+                .resolved_api_key()
+                .or_else(|| gateway.effective_api_key.clone())
+        } else {
+            gateway
+                .effective_api_key
+                .clone()
+                .or_else(|| config.resolved_api_key())
+        };
+        key.map(|key| AiAssistant::new(&config, key))
     }
 }
 

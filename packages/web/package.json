@@ -13,8 +13,10 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@ant-design/icons": "^6.3.4",
     "@tg/core": "workspace:*",
     "@tg/ui": "workspace:*",
+    "antd": "^6.7.4",
     "emoji-picker-element": "^1.29.1",
     "emoji-picker-element-data": "^1.8.0",
     "leaflet": "1.9.4",

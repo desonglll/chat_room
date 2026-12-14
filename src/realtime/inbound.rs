@@ -141,6 +141,7 @@ pub async fn handle_client_message(
                     state
                         .broadcast(room_id, stored_message_to_chat(stored))
                         .await;
+                    crate::ai_intelligence::proactive_engine::schedule_proactive_check(state.clone(), room_id, result.inserted);
                 }
                 Err(error) => {
                     tracing::error!("persist chat message failed: {}", error);

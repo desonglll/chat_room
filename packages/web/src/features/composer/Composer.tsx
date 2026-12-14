@@ -17,7 +17,7 @@ import { useStore } from 'zustand/react'
 import { showToast } from '../../app/toast'
 import { jumpInChat } from '../chat/chatJumpBus'
 import { MAX_MESSAGE_CHARS } from '../chat/chatSessionTypes'
-import { AttachMenu } from './AttachMenu'
+const AttachMenu = lazy(() => import('./AttachMenu').then((m) => ({ default: m.AttachMenu })))
 import { nextReplyTarget } from '../shortcuts/keymap'
 import { ComposerBar } from './ComposerBar'
 import { ComposerRightSlot } from './ComposerRightSlot'
@@ -25,8 +25,9 @@ import type { ComposerSessionApi } from './composerController'
 import { handleComposerPaste, isTouchPhoneDevice } from './composerPaste'
 import { isNativeApp } from '../../app/native/detect'
 import { supportsNativeComposer } from '../../app/native/nativeComposer'
-import { NativeComposerHost } from './NativeComposerDock'
+const NativeComposerHost = lazy(() => import('./NativeComposerDock').then((m) => ({ default: m.NativeComposerHost })))
 import { SmileGlyph } from './icons'
+import { aiInsightStore } from '../aiIntelligence/aiIntelligenceApi'
 import { ComposerOverlays, ComposerPendingDialog } from './ComposerOverlays'
 import { useComposerController } from './useComposerController'
 import { useComposerEffects } from './useComposerEffects'
@@ -189,7 +190,8 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
   ].filter((msg): msg is string => Boolean(msg))
 
   const nativeHost = isNativeApp() ? (
-    <NativeComposerHost
+    <Suspense fallback={null}>
+      <NativeComposerHost
       rootRef={rootRef}
       chatId={chatId}
       text={text}
@@ -214,6 +216,7 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
       notices={notices}
       onActiveChange={setNativeActive}
     />
+    </Suspense>
   ) : null
 
   if (nativeActive) return nativeHost
@@ -300,7 +303,10 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
             <Suspense fallback={null}>
               <ScheduledEntry chatId={chatId} />
             </Suspense>
-            {bar.kind !== 'edit' ? <AttachMenu chatId={chatId} onFiles={addFiles} /> : null}
+            <IconButton label="AI 智能建议与改写" className="tg-compose__tool" onClick={() => aiInsightStore.getState().toggleComposerAssist(chatId)}>
+              <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1 }}>✨</span>
+            </IconButton>
+            {bar.kind !== 'edit' && <Suspense fallback={null}><AttachMenu chatId={chatId} onFiles={addFiles} /></Suspense>}
           </div>
           {notices.map((msg, idx) => (
             <p key={idx} className="tg-compose__notice" role="alert">

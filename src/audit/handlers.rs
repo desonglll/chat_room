@@ -15,6 +15,8 @@ use super::{models::AuditEventPage, store::AuditFilter};
 #[derive(Default, Deserialize)]
 pub struct AuditEventQuery {
     #[serde(default)]
+    scope: String,
+    #[serde(default)]
     actor: String,
     #[serde(default)]
     event_type: String,
@@ -46,7 +48,12 @@ pub async fn list_system(
     Query(query): Query<AuditEventQuery>,
 ) -> Result<Json<AuditEventPage>, StatusCode> {
     require_admin(&state, &headers).await?;
-    list(&state, "system", None, query).await
+    let scope = match query.scope.trim() {
+        "all" => "all",
+        "room" => "room",
+        _ => "system",
+    };
+    list(&state, scope, None, query).await
 }
 
 /// List management audit events for one Chat.

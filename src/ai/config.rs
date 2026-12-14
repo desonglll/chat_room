@@ -89,8 +89,11 @@ impl AiConfig {
         if !self.enabled {
             return Ok(());
         }
-        if !matches!(self.provider.as_str(), "openai" | "anthropic") {
-            bail!("ai.provider must be 'openai' or 'anthropic'");
+        if !matches!(
+            self.provider.as_str(),
+            "openai" | "anthropic" | "gemini" | "openai_compatible"
+        ) {
+            bail!("ai.provider must be 'openai', 'anthropic', 'gemini', or 'openai_compatible'");
         }
         if self.api_key_env.trim().is_empty() {
             bail!("ai.api_key_env is required when ai.enabled is true");

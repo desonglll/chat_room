@@ -10,14 +10,18 @@
 mod config;
 mod context;
 pub(crate) mod extraction;
+pub mod gateway;
+pub mod gateway_handlers;
+pub(crate) mod gateway_store;
 pub mod model_handlers;
 pub mod model_options;
-mod prompt;
+pub(crate) mod prompt;
 mod stream;
 mod translate;
 mod vision;
 
 pub use config::{AiConfig, AiRuntimeStatus};
+pub use gateway::{AiGatewaySettingsView, RuntimeAiGateway};
 pub use context::{
     bounded_conversation_context_to_toon, conversation_context_to_toon, AiContextMessage,
 };
@@ -52,6 +56,13 @@ pub(crate) struct AiTaskPlanDecision {
     pub research_questions: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AiTokenUsage {
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub from_provider: bool,
+}
+
 #[derive(Clone)]
 pub struct AiAssistant {
     pub(super) client: Client,
@@ -69,6 +80,7 @@ impl AiAssistant {
     pub fn new(config: &AiConfig, api_key: String) -> Self {
         let adapter_kind = match config.provider.as_str() {
             "anthropic" => AdapterKind::Anthropic,
+            "gemini" => AdapterKind::Gemini,
             _ => AdapterKind::OpenAI,
         };
         let base_url = config
@@ -187,6 +199,56 @@ impl AiAssistant {
             .first_text()
             .ok_or_else(|| anyhow::anyhow!("planning agent returned no text"))?;
         prompt::parse_json_object(text)
+    }
+
+    pub(crate) fn active_model_name(&self, use_fast: bool) -> &str {
+        if use_fast {
+            self.fast_model.as_deref().unwrap_or(&self.model)
+        } else {
+            &self.model
+        }
+    }
+
+    pub(crate) async fn complete_text(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        use_fast: bool,
+    ) -> anyhow::Result<(String, AiTokenUsage)> {
+        let request = ChatRequest::new(vec![
+            ChatMessage::system(system_prompt.to_owned()),
+            ChatMessage::user(user_prompt.to_owned()),
+        ]);
+        let model = self.active_model_name(use_fast);
+        let options = self.chat_options(!use_fast);
+        let response = tokio::time::timeout(
+            self.request_timeout,
+            self.client.exec_chat(model, request, options.as_ref()),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("AI request timed out"))??;
+
+        let text = response
+            .first_text()
+            .ok_or_else(|| anyhow::anyhow!("AI response had no text content"))?
+            .trim()
+            .to_owned();
+        let usage = match (
+            response.usage.prompt_tokens,
+            response.usage.completion_tokens,
+        ) {
+            (Some(p), Some(c)) if p > 0 || c > 0 => AiTokenUsage {
+                input_tokens: i64::from(p.max(0)),
+                output_tokens: i64::from(c.max(0)),
+                from_provider: true,
+            },
+            _ => AiTokenUsage {
+                input_tokens: ((system_prompt.len() + user_prompt.len()) / 4).max(1) as i64,
+                output_tokens: (text.len() / 4).max(1) as i64,
+                from_provider: false,
+            },
+        };
+        Ok((text, usage))
     }
 
     pub(super) fn model_for(&self, thinking_enabled: bool) -> &str {

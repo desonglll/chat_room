@@ -5,9 +5,13 @@ use std::time::Duration;
 use sqlx::{PgPool, SqlitePool};
 
 use crate::{
-    admin_metrics::RuntimeMetrics, ai::AiAssistant, ai::AiRuntimeStatus,
-    attachment_content::ContentHashLocks, attachment_storage::AttachmentStore,
-    attachments::upload_hashes::UploadHashTracker, knowledge::MessageIndex, state::AppState,
+    admin_metrics::RuntimeMetrics,
+    ai::{AiAssistant, AiRuntimeStatus, RuntimeAiGateway},
+    attachment_content::ContentHashLocks,
+    attachment_storage::AttachmentStore,
+    attachments::upload_hashes::UploadHashTracker,
+    knowledge::MessageIndex,
+    state::AppState,
     storage,
 };
 
@@ -37,21 +41,28 @@ impl AppState {
     }
 
     pub fn ai_enabled(&self) -> bool {
-        self.ai_assistant.is_some()
+        self.ai_gateway
+            .read()
+            .map(|g| g.assistant.is_some())
+            .unwrap_or(false)
     }
 
     pub fn ai_status(&self) -> AiRuntimeStatus {
-        if self.ai_assistant.is_some() {
-            AiRuntimeStatus::Ready
-        } else if self.config.ai.enabled {
-            AiRuntimeStatus::MissingCredentials
-        } else {
-            AiRuntimeStatus::Disabled
-        }
+        self.ai_gateway
+            .read()
+            .map(|g| g.status())
+            .unwrap_or(AiRuntimeStatus::Disabled)
     }
 
-    pub(crate) fn ai_assistant(&self) -> Option<&AiAssistant> {
-        self.ai_assistant.as_ref()
+    pub(crate) fn ai_gateway_snapshot(&self) -> RuntimeAiGateway {
+        self.ai_gateway.read().unwrap().clone()
+    }
+
+    pub(crate) fn ai_assistant(&self) -> Option<AiAssistant> {
+        self.ai_gateway
+            .read()
+            .ok()
+            .and_then(|g| g.assistant.clone())
     }
 
     pub(crate) fn message_index(&self) -> Option<&MessageIndex> {
@@ -59,7 +70,10 @@ impl AppState {
     }
 
     pub(crate) fn ai_max_context_messages(&self) -> usize {
-        self.config.ai.max_context_messages
+        self.ai_gateway
+            .read()
+            .map(|g| g.effective_config.max_context_messages)
+            .unwrap_or(self.config.ai.max_context_messages)
     }
 
     pub(crate) fn ai_analysis_context_messages(&self) -> usize {

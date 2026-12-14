@@ -260,7 +260,7 @@ pub async fn translate_message(
     Json(request): Json<TranslateRequest>,
 ) -> Result<Json<TranslateResponse>, StatusCode> {
     let user = session_user(&state, &headers).await?;
-    let Some(assistant) = state.ai_assistant.as_ref() else {
+    let Some(assistant) = state.ai_assistant() else {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     };
     let target_language = request.target_language.trim();

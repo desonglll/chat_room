@@ -14,6 +14,9 @@ import { watchPanelAnchor } from '../chatInfo/panelAnchor'
 // TG-806: the panel (with its admin and invite-link screens) is a chunk of its own; it is
 // fetched on first open, and the anchor guard above is already armed by then.
 const ChatInfoPanel = lazy(() => import('../chatInfo/ChatInfoPanel').then((m) => ({ default: m.ChatInfoPanel })))
+const AiAnalystPanel = lazy(() =>
+  import('../aiIntelligence/AiAnalystPanel').then((m) => ({ default: m.AiAnalystPanel })),
+)
 
 // The message list keeps its anchor across every open/close, whoever triggers it (header
 // click, close button, Escape). Module scope: the pin must be taken synchronously inside
@@ -29,7 +32,9 @@ export interface InfoPaneProps {
 
 export function InfoPane({ onSearchInChat }: InfoPaneProps) {
   const chatId = useStore(uiStore, (state) => state.activeChatId)
-  const open = useStore(uiStore, (state) => state.activePanel === 'chatInfo')
+  const activePanel = useStore(uiStore, (state) => state.activePanel)
+  const open = activePanel === 'chatInfo'
+  const aiOpen = activePanel === 'aiAnalyst'
   const closePanel = useStore(uiStore, (state) => state.closePanel)
   const [mounted, setMounted] = useState(open)
   if (open && !mounted) setMounted(true)
@@ -40,7 +45,15 @@ export function InfoPane({ onSearchInChat }: InfoPaneProps) {
     return () => clearTimeout(timer)
   }, [open, mounted])
 
-  if (!mounted || !chatId) return null
+  if (!chatId) return null
+  if (aiOpen) {
+    return (
+      <Suspense fallback={null}>
+        <AiAnalystPanel chatId={chatId} onClose={closePanel} />
+      </Suspense>
+    )
+  }
+  if (!mounted) return null
   return (
     <Suspense fallback={null}>
       <ChatInfoPanel

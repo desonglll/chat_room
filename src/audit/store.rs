@@ -87,7 +87,7 @@ impl AppState {
             sqlx::query_as(
                 "SELECT id, scope, room_id, actor_user_id, actor_username, event_type, \
                  target_type, target_id, details_json, created_at FROM audit_events \
-                 WHERE scope = $1 AND ($2 IS NULL OR room_id = $2) \
+                 WHERE ($1 = 'all' OR scope = $1) AND ($2 IS NULL OR room_id = $2) \
                  AND ($3 = '' OR LOWER(actor_username) LIKE '%' || LOWER($3) || '%') \
                  AND ($4 = '' OR event_type = $4) \
                  AND ($5 IS NULL OR created_at >= $5) AND ($6 IS NULL OR created_at <= $6) \

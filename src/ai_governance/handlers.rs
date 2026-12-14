@@ -152,7 +152,7 @@ pub async fn admin_usage(
 ) -> Result<Json<AiUsageReport>, StatusCode> {
     require_admin(&state, &headers).await?;
     let group_by = query.group_by.as_deref().unwrap_or("room");
-    if !matches!(group_by, "room" | "model") {
+    if !matches!(group_by, "room" | "model" | "user" | "feature") {
         return Err(StatusCode::BAD_REQUEST);
     }
     let to = query.to.unwrap_or_else(Utc::now);

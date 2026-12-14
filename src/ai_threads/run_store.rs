@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::models::{AiCitationSource, AiRun, AiRunTraceStep, AiThreadMessage};
 use crate::{
-    ai::{AiAssistant, AiConfig},
+    ai::AiAssistant,
     ai_governance::estimate_tokens,
     state::{with_pool, AppState},
 };
@@ -363,8 +363,12 @@ impl AiRunExecution {
         }
     }
 
-    pub(super) fn assistant(&self, defaults: &AiConfig) -> Option<AiAssistant> {
-        let mut config = defaults.clone();
+    pub(super) fn assistant(
+        &self,
+        gateway: &crate::ai::RuntimeAiGateway,
+    ) -> Option<AiAssistant> {
+        let mut config = gateway.effective_config.clone();
+        config.enabled = true;
         if !self.provider.is_empty() {
             config.provider = self.provider.clone();
             config.model = self.model.clone();
@@ -372,9 +376,17 @@ impl AiRunExecution {
             config.base_url = (!self.base_url.is_empty()).then(|| self.base_url.clone());
             config.api_key_env = self.api_key_env.clone();
         }
-        config
-            .resolved_api_key()
-            .map(|key| AiAssistant::new(&config, key))
+        let key = if !self.api_key_env.trim().is_empty() {
+            config
+                .resolved_api_key()
+                .or_else(|| gateway.effective_api_key.clone())
+        } else {
+            gateway
+                .effective_api_key
+                .clone()
+                .or_else(|| config.resolved_api_key())
+        };
+        key.map(|key| AiAssistant::new(&config, key))
     }
 
     pub(super) fn excludes(&self, message: &AiThreadMessage) -> bool {

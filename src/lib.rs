@@ -5,6 +5,7 @@ pub mod ai;
 pub mod ai_extractions;
 pub mod ai_governance;
 pub mod ai_handlers;
+pub mod ai_intelligence;
 pub mod ai_suggestions;
 pub mod ai_threads;
 mod api_doc;

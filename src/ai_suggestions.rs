@@ -171,7 +171,6 @@ async fn prepare_suggestion(
     require_chat_password(&chat, headers)?;
     let assistant = state
         .ai_assistant()
-        .cloned()
         .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let model = state
         .resolve_ai_model(None, false)

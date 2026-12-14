@@ -88,14 +88,61 @@ impl AppState {
         })
     }
 
+    pub async fn record_direct_ai_usage(
+        &self,
+        user_id: Option<Uuid>,
+        room_id: Option<Uuid>,
+        feature: &str,
+        provider: &str,
+        model: &str,
+        status: &str,
+        input_tokens: i64,
+        output_tokens: i64,
+        duration_ms: i64,
+    ) {
+        let input_tokens = input_tokens.max(0);
+        let output_tokens = output_tokens.max(0);
+        let total_tokens = input_tokens.saturating_add(output_tokens);
+        let now = Utc::now();
+        let res = with_pool!(self, |pool| {
+            sqlx::query(
+                "INSERT INTO ai_usage_records \
+                 (id, admission_id, user_id, room_id, feature, model_option_id, provider, model, \
+                  status, token_source, input_tokens, output_tokens, total_tokens, duration_ms, \
+                  estimated_cost_micros, created_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'estimated', $10, $11, $12, $13, 0, $14)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(Uuid::new_v4())
+            .bind(user_id)
+            .bind(room_id)
+            .bind(feature)
+            .bind(Uuid::nil())
+            .bind(provider)
+            .bind(model)
+            .bind(if status == "completed" { "completed" } else { "failed" })
+            .bind(input_tokens)
+            .bind(output_tokens)
+            .bind(total_tokens)
+            .bind(duration_ms.max(0))
+            .bind(now)
+            .execute(pool)
+            .await
+            .map(|_| ())
+        });
+        if let Err(err) = res {
+            tracing::warn!("record_direct_ai_usage failed: {err}");
+        }
+    }
+
     pub async fn ai_usage_report(
         &self,
         group_by: &str,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
     ) -> Result<AiUsageReport, sqlx::Error> {
-        let rows: Vec<AiUsageAggregateRow> = if group_by == "model" {
-            with_pool!(self, |pool| {
+        let rows: Vec<AiUsageAggregateRow> = match group_by {
+            "model" => with_pool!(self, |pool| {
                 sqlx::query_as(
                     "SELECT model_option_id AS group_id, \
                      provider || ' / ' || model AS label, CAST(COUNT(*) AS BIGINT) AS runs, \
@@ -114,9 +161,82 @@ impl AppState {
                 .bind(to)
                 .fetch_all(pool)
                 .await
-            })?
-        } else {
-            with_pool!(self, |pool| {
+            })?,
+            "user" => with_pool!(self, |pool| {
+                sqlx::query_as(
+                    "SELECT r.user_id AS group_id, \
+                     COALESCE(u.username, 'system') AS label, CAST(COUNT(*) AS BIGINT) AS runs, \
+                     CAST(SUM(CASE WHEN r.status = 'completed' THEN 1 ELSE 0 END) AS BIGINT) AS completed_runs, \
+                     CAST(SUM(CASE WHEN r.status = 'failed' THEN 1 ELSE 0 END) AS BIGINT) AS failed_runs, \
+                     CAST(SUM(r.input_tokens) AS BIGINT) AS input_tokens, \
+                     CAST(SUM(r.output_tokens) AS BIGINT) AS output_tokens, \
+                     CAST(SUM(r.total_tokens) AS BIGINT) AS total_tokens, \
+                     CAST(SUM(r.duration_ms) AS BIGINT) AS duration_ms, \
+                     CAST(SUM(r.estimated_cost_micros) AS BIGINT) AS estimated_cost_micros \
+                     FROM ai_usage_records r LEFT JOIN users u ON u.id = r.user_id \
+                     WHERE r.created_at >= $1 AND r.created_at < $2 \
+                     GROUP BY r.user_id, u.username \
+                     ORDER BY total_tokens DESC, runs DESC",
+                )
+                .bind(from)
+                .bind(to)
+                .fetch_all(pool)
+                .await
+            })?,
+            "feature" => {
+                #[derive(sqlx::FromRow)]
+                struct FeatureRow {
+                    label: String,
+                    runs: i64,
+                    completed_runs: i64,
+                    failed_runs: i64,
+                    input_tokens: i64,
+                    output_tokens: i64,
+                    total_tokens: i64,
+                    duration_ms: i64,
+                    estimated_cost_micros: i64,
+                }
+                let frows: Vec<FeatureRow> = with_pool!(self, |pool| {
+                    sqlx::query_as(
+                        "SELECT feature AS label, CAST(COUNT(*) AS BIGINT) AS runs, \
+                         CAST(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS BIGINT) AS completed_runs, \
+                         CAST(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS BIGINT) AS failed_runs, \
+                         CAST(SUM(input_tokens) AS BIGINT) AS input_tokens, \
+                         CAST(SUM(output_tokens) AS BIGINT) AS output_tokens, \
+                         CAST(SUM(total_tokens) AS BIGINT) AS total_tokens, \
+                         CAST(SUM(duration_ms) AS BIGINT) AS duration_ms, \
+                         CAST(SUM(estimated_cost_micros) AS BIGINT) AS estimated_cost_micros \
+                         FROM ai_usage_records WHERE created_at >= $1 AND created_at < $2 \
+                         GROUP BY feature ORDER BY total_tokens DESC, runs DESC",
+                    )
+                    .bind(from)
+                    .bind(to)
+                    .fetch_all(pool)
+                    .await
+                })?;
+                return Ok(AiUsageReport {
+                    group_by: group_by.into(),
+                    from,
+                    to,
+                    token_source: "estimated".into(),
+                    items: frows
+                        .into_iter()
+                        .map(|r| AiUsageAggregate {
+                            key: r.label.clone(),
+                            label: r.label,
+                            runs: r.runs,
+                            completed_runs: r.completed_runs,
+                            failed_runs: r.failed_runs,
+                            input_tokens: r.input_tokens,
+                            output_tokens: r.output_tokens,
+                            total_tokens: r.total_tokens,
+                            duration_ms: r.duration_ms,
+                            estimated_cost_micros: r.estimated_cost_micros,
+                        })
+                        .collect(),
+                });
+            }
+            _ => with_pool!(self, |pool| {
                 sqlx::query_as(
                     "SELECT records.room_id AS group_id, \
                      chats.title AS label, CAST(COUNT(*) AS BIGINT) AS runs, \
@@ -136,7 +256,7 @@ impl AppState {
                 .bind(to)
                 .fetch_all(pool)
                 .await
-            })?
+            })?,
         };
         let items = rows
             .into_iter()

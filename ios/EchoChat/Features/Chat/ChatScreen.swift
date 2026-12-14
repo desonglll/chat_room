@@ -14,6 +14,7 @@ struct ChatScreen: View {
 
     @State private var viewModel: ChatViewModel
     @State private var showChatInfo = false
+    @State private var showAIAnalyst = false
     @State private var showLockAlert = false
     @State private var activeGallery: PhotoGallerySelection?
     @State private var forwardingMessage: ChatMessage?
@@ -47,6 +48,9 @@ struct ChatScreen: View {
                             }
                             if let pin = viewModel.currentPin {
                                 pinnedBanner(pin)
+                            }
+                            if let insight = viewModel.activeInsights.first {
+                                proactiveInsightBanner(insight)
                             }
                         }
                     }
@@ -120,6 +124,15 @@ struct ChatScreen: View {
                 if !viewModel.isLocked {
                     Button {
                         Haptics.light()
+                        showAIAnalyst = true
+                    } label: {
+                        Image(systemName: "sparkles")
+                            .foregroundStyle(appState.accent.color)
+                    }
+                    .accessibilityLabel("AI 会话分析与问答")
+
+                    Button {
+                        Haptics.light()
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
                             viewModel.isSearchPresented.toggle()
                         }
@@ -132,6 +145,7 @@ struct ChatScreen: View {
         }
         .task {
             await viewModel.start()
+            await viewModel.loadActiveInsights()
         }
         .onAppear {
             Task { await viewModel.start() }
@@ -142,6 +156,11 @@ struct ChatScreen: View {
         .sheet(isPresented: $showChatInfo) {
             ChatInfoSheet(viewModel: viewModel) {
                 dismiss()
+            }
+        }
+        .sheet(isPresented: $showAIAnalyst) {
+            AIAnalystSheet(viewModel: viewModel, accentColor: appState.accent.color) { messageId in
+                pendingJumpMessageId = messageId
             }
         }
         .sheet(item: $forwardingMessage) { msg in
@@ -448,6 +467,61 @@ struct ChatScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func proactiveInsightBanner(_ insight: ChatAIInsight) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(appState.accent.color)
+                Text(insight.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(appState.accent.color)
+                    .lineLimit(1)
+                Spacer()
+                Button {
+                    Task { await viewModel.dismissInsight(insight.id) }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Text(insight.body)
+                .font(.caption)
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+            if !insight.suggestedPrompts.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(insight.suggestedPrompts, id: \.self) { prompt in
+                            Button {
+                                viewModel.draftText = prompt
+                                isComposerFocused = true
+                                Haptics.light()
+                            } label: {
+                                Text("💬 \(prompt)")
+                                    .font(.caption2.weight(.medium))
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5)
+                                    .background(appState.accent.color.opacity(0.14), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(appState.accent.color.opacity(0.25), lineWidth: 0.75)
+        )
+        .padding(.horizontal, 10)
+        .padding(.top, 6)
     }
 
     private func pinnedBanner(_ pin: ChatPin) -> some View {

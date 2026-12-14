@@ -74,7 +74,7 @@ async fn execute_run(state: &SharedState, run_id: Uuid) -> Result<(), &'static s
     }
     let input = extraction_context(&messages);
     let assistant = execution
-        .assistant(&state.config.ai)
+        .assistant(&state.ai_gateway_snapshot())
         .ok_or("所选 AI 模型当前不可用")?;
     let raw = assistant
         .extract_decisions_and_tasks(&execution.room_name, &input)

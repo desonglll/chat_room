@@ -4,7 +4,7 @@
  */
 import { createStore } from 'zustand/vanilla'
 
-export type WorkspacePanel = 'none' | 'chatInfo' | 'search' | 'settings'
+export type WorkspacePanel = 'none' | 'chatInfo' | 'aiAnalyst' | 'search' | 'settings'
 
 export interface UiState {
   sidebarWidth: number

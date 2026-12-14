@@ -10,6 +10,9 @@ struct NativeChatComposer: View {
     let keyboardHeightHint: CGFloat
 
     @State private var isEmojiMode = false
+    @State private var showAIAssist = false
+    @State private var aiAssistLoading = false
+    @State private var aiAssistResult: ComposerAssistResponse?
     @State private var inputHeight: CGFloat = NativeGrowingTextView.minHeight
 
     @State private var showPhotoPicker = false
@@ -45,6 +48,11 @@ struct NativeChatComposer: View {
                         .padding(.bottom, 6)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            if showAIAssist {
+                aiComposerStrip
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
             if let progress = viewModel.uploadProgress {
@@ -134,6 +142,112 @@ struct NativeChatComposer: View {
             if case let .success(urls) = result, let url = urls.first {
                 Task { await viewModel.uploadFile(url: url) }
             }
+        }
+    }
+
+    private var aiComposerStrip: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        aiActionPill("✨ 智能回复") { Task { await fetchAIAssist(mode: "smart_reply") } }
+                        aiActionPill("💡 话题推荐") { Task { await fetchAIAssist(mode: "topic_starters") } }
+                        if hasText {
+                            aiActionPill("✍️ 更专业") { Task { await fetchAIAssist(mode: "rewrite", tone: "professional") } }
+                            aiActionPill("✍️ 更友好") { Task { await fetchAIAssist(mode: "rewrite", tone: "friendly") } }
+                            aiActionPill("✍️ 更精简") { Task { await fetchAIAssist(mode: "rewrite", tone: "concise") } }
+                            aiActionPill("🌐 译英文") { Task { await fetchAIAssist(mode: "rewrite", tone: "translate_en") } }
+                        }
+                    }
+                }
+                Button {
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.9)) { showAIAssist = false }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if aiAssistLoading {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("AI 正在构思建议…").font(.caption).foregroundStyle(.secondary)
+                }
+            } else if let res = aiAssistResult {
+                if let rewritten = res.rewrittenDraft, !rewritten.isEmpty {
+                    Button {
+                        viewModel.draftText = rewritten
+                        showAIAssist = false
+                        Haptics.light()
+                    } label: {
+                        Text("首选改写：\(rewritten)")
+                            .font(.caption)
+                            .multilineTextAlignment(.leading)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                }
+                if !res.suggestions.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(res.suggestions, id: \.self) { item in
+                                Button {
+                                    viewModel.draftText = item
+                                    showAIAssist = false
+                                    Haptics.light()
+                                } label: {
+                                    Text(item)
+                                        .font(.caption)
+                                        .lineLimit(2)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(Color(.tertiarySystemFill), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func aiActionPill(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(accentColor.opacity(0.12), in: Capsule())
+                .foregroundStyle(accentColor)
+        }
+        .buttonStyle(.plain)
+        .disabled(aiAssistLoading)
+    }
+
+    private func fetchAIAssist(mode: String, tone: String = "") async {
+        let token = AppState.shared.token
+        guard !token.isEmpty else { return }
+        aiAssistLoading = true
+        defer { aiAssistLoading = false }
+        do {
+            aiAssistResult = try await AppState.shared.api.composerAssist(
+                roomId: viewModel.roomId,
+                mode: mode,
+                draft: viewModel.draftText,
+                tone: tone,
+                replyToMessageId: viewModel.replyTarget?.id,
+                token: token
+            )
+        } catch {
+            AppState.shared.showToast("AI 建议暂不可用：\(error.localizedDescription)", icon: "sparkles", tint: .orange)
         }
     }
 
@@ -258,6 +372,23 @@ struct NativeChatComposer: View {
             )
             .frame(height: inputHeight)
             .padding(.leading, 4)
+
+            Button {
+                Haptics.selection()
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
+                    showAIAssist.toggle()
+                }
+                if showAIAssist && !hasText {
+                    Task { await fetchAIAssist(mode: "smart_reply") }
+                }
+            } label: {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(showAIAssist ? accentColor : .secondary)
+                    .frame(width: 30, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("AI 智能回复与改写")
 
             Button {
                 Haptics.selection()

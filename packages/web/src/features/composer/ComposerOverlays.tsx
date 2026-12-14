@@ -4,6 +4,8 @@
  */
 import { lazy, Suspense } from 'react'
 import { composerStore, type ComposerBar as ComposerBarState, type Sticker } from '@tg/core'
+import { useStore } from 'zustand/react'
+import { aiInsightStore } from '../aiIntelligence/aiIntelligenceApi'
 import type { ComposerController } from './composerController'
 import type { ComposerInputHandle } from './useComposerInput'
 import type { PendingBatchHandle } from './usePendingBatch'
@@ -18,6 +20,9 @@ const StickerSuggestions = lazy(() =>
   import('../sticker/suggest/StickerSuggestions').then((m) => ({ default: m.StickerSuggestions })),
 )
 const PendingDialog = lazy(() => import('./PendingDialog').then((m) => ({ default: m.PendingDialog })))
+const SmartComposerStrip = lazy(() =>
+  import('../aiIntelligence/SmartComposerStrip').then((m) => ({ default: m.SmartComposerStrip })),
+)
 
 export interface ComposerOverlaysProps {
   chatId: string
@@ -45,6 +50,8 @@ export function ComposerOverlays({
   onClearDraft,
 }: ComposerOverlaysProps) {
   const mentionOpen = input.mentionCandidates.length > 0
+  const aiAssistOpen = useStore(aiInsightStore, (s) => s.assistOpenChatId === chatId)
+  const replyToId = useStore(composerStore, (s) => s.drafts[chatId]?.replyToMessageId ?? null)
   const selecting = !nativeFloat && input.selection.start !== input.selection.end
   const linkCard =
     barKind !== 'edit' && /https?:\/\//i.test(text) ? (
@@ -55,6 +62,17 @@ export function ComposerOverlays({
 
   return (
     <>
+      {aiAssistOpen && barKind !== 'edit' ? (
+        <Suspense fallback={null}>
+          <SmartComposerStrip
+            chatId={chatId}
+            draft={text}
+            replyToMessageId={replyToId}
+            onApplyText={(next) => input.onChange(next)}
+            onClose={() => aiInsightStore.getState().closeComposerAssist()}
+          />
+        </Suspense>
+      ) : null}
       {linkCard ? nativeFloat ? <div className="tg-compose__native-float">{linkCard}</div> : linkCard : null}
       {mentionOpen ? (
         <Suspense fallback={null}>

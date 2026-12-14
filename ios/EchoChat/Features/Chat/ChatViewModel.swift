@@ -52,6 +52,7 @@ final class ChatViewModel {
 
     var isScrolledUp = false
     var unreadWhileScrolledUp = 0
+    var activeInsights: [ChatAIInsight] = []
 
     private var typingTimers: [String: Task<Void, Never>] = [:]
     private var lastTypingSentAt: Date = .distantPast
@@ -878,9 +879,31 @@ final class ChatViewModel {
                 messages[idx].voice?.listened = true
             }
 
+        case let .aiInsight(insight):
+            pushInsight(insight)
+
         case .unknown:
             break
         }
+    }
+
+    func loadActiveInsights() async {
+        guard !appState.token.isEmpty else { return }
+        if let list = try? await appState.api.listChatInsights(roomId: roomId, token: appState.token) {
+            activeInsights = list
+        }
+    }
+
+    func pushInsight(_ insight: ChatAIInsight) {
+        if activeInsights.contains(where: { $0.id == insight.id }) { return }
+        activeInsights.insert(insight, at: 0)
+        if activeInsights.count > 8 { activeInsights = Array(activeInsights.prefix(8)) }
+    }
+
+    func dismissInsight(_ insightId: String) async {
+        activeInsights.removeAll { $0.id == insightId }
+        guard !appState.token.isEmpty else { return }
+        try? await appState.api.dismissChatInsight(roomId: roomId, insightId: insightId, token: appState.token)
     }
 
     private func sendReadReceiptForLatest() {

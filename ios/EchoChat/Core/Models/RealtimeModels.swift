@@ -85,6 +85,7 @@ nonisolated enum ChatServerFrame: Sendable {
     case pinsChanged
     case linkPreviewUpdated(messageId: String, preview: LinkPreview?)
     case voiceListened(messageId: String)
+    case aiInsight(ChatAIInsight)
     case unknown(String)
 
     static func decode(from data: Data) -> ChatServerFrame? {
@@ -145,6 +146,9 @@ nonisolated enum ChatServerFrame: Sendable {
         case "voice_listened":
             guard let f = try? decoder.decode(VoiceListenedFrame.self, from: data) else { return nil }
             return .voiceListened(messageId: f.messageId)
+        case "ai_insight":
+            guard let f = try? decoder.decode(AIInsightFrame.self, from: data) else { return nil }
+            return .aiInsight(f.insight)
         default:
             return .unknown(envelope.type)
         }
@@ -275,4 +279,5 @@ private nonisolated struct VoiceListenedFrame: Decodable {
     let messageId: String
     enum CodingKeys: String, CodingKey { case messageId = "message_id" }
 }
+private nonisolated struct AIInsightFrame: Decodable { let insight: ChatAIInsight }
 private nonisolated struct UnreadCountsFrame: Decodable { let chats: [AccountChatState] }

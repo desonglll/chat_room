@@ -8,12 +8,10 @@ use axum::{
 };
 
 use crate::{
-    account_ws, admin, admin_ai_models, admin_backups, admin_metrics, admin_services,
-    admin_system_admins, admin_system_lock, ai, ai_extractions, ai_governance, ai_threads,
-    attachment_handlers, attachment_upload_handlers, audit, avatar_handlers, chats, config,
-    conversations, favorites, forward_handlers, message_global_search, notifications,
-    observability, push_notifications, registration, sessions, social, state::AppState,
-    user_handlers, ws,
+    account_ws, admin, ai, ai_extractions, ai_threads, attachment_handlers,
+    attachment_upload_handlers, avatar_handlers, chats, config, conversations, favorites,
+    forward_handlers, message_global_search, notifications, observability, push_notifications,
+    registration, sessions, social, state::AppState, user_handlers, ws,
 };
 
 pub(crate) fn api_routes(
@@ -289,53 +287,8 @@ pub(crate) fn api_routes(
             "/api/users/logout",
             axum::routing::post(user_handlers::logout),
         )
-        .route("/api/admin/overview", get(admin_metrics::overview))
-        .route("/api/admin/access", get(crate::admin::access::access))
-        .route("/api/admin/system-admins", get(admin_system_admins::list))
-        .route(
-            "/api/admin/system-admins/:user_id",
-            axum::routing::put(admin_system_admins::grant).delete(admin_system_admins::revoke),
-        )
-        .route(
-            "/api/admin/registration-invites",
-            axum::routing::post(admin_system_admins::create_invite),
-        )
-        .route(
-            "/api/admin/vector/probe",
-            axum::routing::post(admin_services::probe_vector_search),
-        )
-        .route(
-            "/api/admin/ai-models",
-            get(admin_ai_models::list).post(admin_ai_models::create),
-        )
-        .route(
-            "/api/admin/ai-models/:id",
-            axum::routing::put(admin_ai_models::update).delete(admin_ai_models::delete),
-        )
-        .route(
-            "/api/admin/ai-governance",
-            get(ai_governance::handlers::admin_settings)
-                .patch(ai_governance::handlers::update_admin_settings),
-        )
-        .route(
-            "/api/admin/ai-usage",
-            get(ai_governance::handlers::admin_usage),
-        )
-        .route(
-            "/api/admin/maintenance/purge",
-            axum::routing::post(admin_metrics::purge),
-        )
-        .merge(admin::indexes::routes())
-        .merge(admin_backups::routes())
-        .merge(audit::routes())
-        .route(
-            "/api/admin/chat-lock",
-            axum::routing::put(admin_system_lock::update),
-        )
-        .route(
-            "/api/admin/room-locks/:room_id",
-            get(admin_system_lock::chat_status).put(admin_system_lock::update_chat),
-        )
+        .merge(admin::routes())
+        .merge(crate::ai_intelligence::routes())
         .route("/ws/account", get(account_ws::account_ws_handler))
         .route("/ws/:room_id", get(ws::ws_handler))
 }

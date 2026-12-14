@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use tokio::sync::RwLock;
 
 use crate::admin_metrics::RuntimeMetrics;
-use crate::ai::AiAssistant;
+use crate::ai::{gateway_store::load_gateway_row, RuntimeAiGateway};
 use crate::attachment_content::ContentHashLocks;
 use crate::attachment_storage::{self, AttachmentStore};
 use crate::attachments::upload_hashes::UploadHashTracker;
@@ -40,7 +40,6 @@ impl AppState {
             storage::DatabasePool::Sqlite(pool),
             config.max_upload_bytes()?,
             attachment_store,
-            ai_assistant_for(&config),
             config,
         )
         .await
@@ -56,7 +55,6 @@ impl AppState {
             pool,
             config.max_upload_bytes()?,
             attachment_store,
-            ai_assistant_for(&config),
             config,
         )
         .await
@@ -86,7 +84,6 @@ impl AppState {
             storage::DatabasePool::Sqlite(pool),
             config.max_upload_bytes()?,
             attachment_store,
-            ai_assistant_for(config),
             config.clone(),
         )
         .await
@@ -96,7 +93,6 @@ impl AppState {
         pool: storage::DatabasePool,
         max_upload_bytes: usize,
         attachment_store: AttachmentStore,
-        ai_assistant: Option<AiAssistant>,
         config: AppConfig,
     ) -> Result<Self> {
         let loaded: Vec<Chat> = match &pool {
@@ -148,6 +144,13 @@ impl AppState {
             chats.insert(chat.id, chat);
         }
 
+        let gateway_row = load_gateway_row(&pool)
+            .await
+            .unwrap_or_else(|err| {
+                tracing::warn!("load ai_gateway_settings failed; falling back to config: {err:#}");
+                None
+            });
+        let ai_gateway = RuntimeAiGateway::from_sources(&config.ai, gateway_row);
         let work_queue = WorkQueue::new(&config.work_queue);
         let state = Self {
             pool,
@@ -162,7 +165,7 @@ impl AppState {
             action_cooldowns: RwLock::new(HashMap::new()),
             social_rate_limits: SocialRateLimits::default(),
             auth_rate_limits,
-            ai_assistant,
+            ai_gateway: std::sync::RwLock::new(ai_gateway),
             config,
             redis_cache,
             work_queue,
@@ -186,13 +189,6 @@ impl AppState {
         state.backfill_attachment_content_hashes().await?;
         Ok(state)
     }
-}
-
-fn ai_assistant_for(config: &AppConfig) -> Option<AiAssistant> {
-    config
-        .ai
-        .resolved_api_key()
-        .map(|api_key| AiAssistant::new(&config.ai, api_key))
 }
 
 fn gc_age(config: &AppConfig) -> Duration {

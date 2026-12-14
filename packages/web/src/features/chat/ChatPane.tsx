@@ -26,7 +26,6 @@ import { copyText } from '../../app/platform'
 import { publicOrigin } from '../../app/origin'
 import { showToast } from '../../app/toast'
 import { t } from '../../i18n/index'
-import { ChannelFooter } from '../channel/ChannelFooter'
 import { useChannelPublisher } from '../channel/useChannelAccess'
 import { chatAdminApi } from '../chatAdmin/chatAdminApi'
 import { Composer } from '../composer'
@@ -40,6 +39,11 @@ import { inChatSearchStore } from './inChatSearchStore'
 
 const GroupLockScreen = lazy(() => import('./GroupLockScreen').then((m) => ({ default: m.GroupLockScreen })))
 const InChatSearchBar = lazy(() => import('./InChatSearchBar').then((m) => ({ default: m.InChatSearchBar })))
+const ReadReceiptsSheet = lazy(() => import('./ReadReceiptsSheet').then((m) => ({ default: m.ReadReceiptsSheet })))
+const ProactiveInsightBanner = lazy(() => import('../aiIntelligence/ProactiveInsightBanner').then((m) => ({ default: m.ProactiveInsightBanner })))
+const SelectionBar = lazy(() => import('./SelectionBar').then((m) => ({ default: m.SelectionBar })))
+const ChannelFooter = lazy(() => import('../channel/ChannelFooter').then((m) => ({ default: m.ChannelFooter })))
+const SlowModeNotice = lazy(() => import('../chatAdmin/slowMode/SlowModeNotice').then((m) => ({ default: m.SlowModeNotice })))
 import type { ChatRenderOptions } from './ChatMessage'
 import { createChatRenderer } from './ChatMessage'
 import { canDeleteAll } from './messageActions'
@@ -47,11 +51,8 @@ import { pinMessage } from './pinMessage'
 import { PinnedBar } from './pinned/PinnedBar'
 import { pinnedStore, refreshPins, selectPins } from './pinned/pinnedStore'
 import { unpinMessage } from './pinned/pinnedApi'
-import { ReadReceiptsSheet } from './ReadReceiptsSheet'
-import { SelectionBar } from './SelectionBar'
 import { useChatSession } from './useChatSession'
 import { useMessageSelection } from './useMessageSelection'
-import { SlowModeNotice } from '../chatAdmin/slowMode/SlowModeNotice'
 import { useSlowMode } from '../chatAdmin/slowMode/useSlowMode'
 import { useNavigate } from 'react-router-dom'
 
@@ -80,7 +81,18 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
   const [readReceiptsMessageId, setReadReceiptsMessageId] = useState<string | null>(null)
   const slowMode = useSlowMode(chatId, currentUserId)
   const navigate = useNavigate()
-  const session = useChatSession(chatId, { topic: topic?.mode ?? null, onFrame: topic?.onFrame })
+  const onChatFrame = useCallback(
+    (frame: ServerFrame) => {
+      topic?.onFrame?.(frame)
+      const raw = frame as unknown as { type?: string; insight?: import('../aiIntelligence/aiIntelligenceApi').ChatAiInsight }
+      if (raw.type === 'ai_insight' && raw.insight) {
+        const ins = raw.insight
+        void import('../aiIntelligence/aiIntelligenceApi').then((m) => m.aiInsightStore.getState().pushInsight(chatId, ins))
+      }
+    },
+    [chatId, topic],
+  )
+  const session = useChatSession(chatId, { topic: topic?.mode ?? null, onFrame: onChatFrame })
   const { connection, sendable, sendFrame, setAtBottom, retryMessage, dismissFailed, reconnect } = session
   const selection = useMessageSelection(chatId)
   const { selected, toggle: toggleSelected, clear: clearSelection } = selection
@@ -265,8 +277,8 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
           <InChatSearchBar chatId={chatId} />
         </Suspense>
       ) : null}
-      {/* TG-901: the pinned-message bar (not inside a forum topic, which has its own header). */}
       {topic ? null : <PinnedBar chatId={chatId} canUnpin={canPin} />}
+      {!topic && <Suspense fallback={null}><ProactiveInsightBanner chatId={chatId} /></Suspense>}
       <MessageList
         key={topic ? `${chatId}:${topic.id}` : chatId}
         chatId={chatId}
@@ -279,54 +291,39 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
         {...(topic ? { api: topic.listApi } : {})}
       />
       {selectionMode ? (
-        <SelectionBar
-          count={selected.size}
-          canDelete={selectionDeletable}
-          canCopy={selectedText() !== ''}
-          onCopy={() => {
-            const text = selectedText()
-            if (!text) return
-            void copyText(text).then(
-              () => {
-                showToast(t('w.ux.copied'), 'success')
-                clearSelection()
-              },
-              () => showToast(t('w.ux.actionFailed'), 'error'),
-            )
-          }}
-          onForward={() => {
-            requestForward(chatId, selectedIds())
-            clearSelection()
-          }}
-          onDelete={() => {
-            void requestDelete(chatId, selectedIds()).then((deleted) => {
-              if (deleted) clearSelection()
-            })
-          }}
-          onCancel={clearSelection}
-        />
+        <Suspense fallback={null}>
+          <SelectionBar
+            count={selected.size}
+            canDelete={selectionDeletable}
+            canCopy={selectedText() !== ''}
+            onCopy={() => {
+              const text = selectedText()
+              if (!text) return
+              void copyText(text).then(
+                () => { showToast(t('w.ux.copied'), 'success'); clearSelection() },
+                () => showToast(t('w.ux.actionFailed'), 'error'),
+              )
+            }}
+            onForward={() => { requestForward(chatId, selectedIds()); clearSelection() }}
+            onDelete={() => void requestDelete(chatId, selectedIds()).then((ok) => ok && clearSelection())}
+            onCancel={clearSelection}
+          />
+        </Suspense>
       ) : !canPublish ? (
-        <ChannelFooter chatId={chatId} />
+        <Suspense fallback={null}><ChannelFooter chatId={chatId} /></Suspense>
       ) : topic?.composerLock ? (
         topic.composerLock
       ) : (
         <>
-          <SlowModeNotice wait={slowMode.wait} />
-          <Composer
-            chatId={chatId}
-            currentUserId={currentUserId}
-            members={presence.participants}
-            session={session}
-            canSend={sendable && slowMode.wait === 0}
-            canEdit={sendable}
-          />
+          {slowMode.wait > 0 && <Suspense fallback={null}><SlowModeNotice wait={slowMode.wait} /></Suspense>}
+          <Composer chatId={chatId} currentUserId={currentUserId} members={presence.participants} session={session} canSend={sendable && slowMode.wait === 0} canEdit={sendable} />
         </>
       )}
-      <ReadReceiptsSheet
-        chatId={chatId}
-        messageId={readReceiptsMessageId}
-        onClose={() => setReadReceiptsMessageId(null)}
-      />
+      {readReceiptsMessageId && (
+        <Suspense fallback={null}>
+          <ReadReceiptsSheet chatId={chatId} messageId={readReceiptsMessageId} onClose={() => setReadReceiptsMessageId(null)} />
+        </Suspense>
+      )}
     </div>
   )
 }

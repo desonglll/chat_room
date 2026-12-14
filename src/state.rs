@@ -9,7 +9,7 @@ use tokio::sync::{broadcast, RwLock};
 use uuid::Uuid;
 
 use crate::admin_metrics::RuntimeMetrics;
-use crate::ai::AiAssistant;
+use crate::ai::RuntimeAiGateway;
 use crate::attachment_content::ContentHashLocks;
 use crate::attachment_storage::AttachmentStore;
 use crate::attachments::upload_hashes::UploadHashTracker;
@@ -83,7 +83,7 @@ pub struct AppState {
     pub(crate) action_cooldowns: RwLock<HashMap<(Uuid, Uuid, Uuid), Instant>>,
     pub(crate) social_rate_limits: SocialRateLimits,
     pub(crate) auth_rate_limits: AuthRateLimits,
-    pub(crate) ai_assistant: Option<AiAssistant>,
+    pub(crate) ai_gateway: std::sync::RwLock<RuntimeAiGateway>,
     pub(crate) config: AppConfig,
     pub(crate) redis_cache: Option<RedisCache>,
     pub(crate) work_queue: WorkQueue,

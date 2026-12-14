@@ -336,4 +336,9 @@ pub enum ChatMessage {
         topic_id: Option<Uuid>,
         updated_at: DateTime<Utc>,
     },
+
+    #[serde(rename = "ai_insight")]
+    AiInsight {
+        insight: crate::ai_intelligence::models::ChatAiInsightView,
+    },
 }

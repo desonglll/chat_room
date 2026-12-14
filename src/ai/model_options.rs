@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{AiConfig, AiRuntimeStatus};
+#[cfg(test)]
+use super::AiConfig;
+use super::{AiRuntimeStatus, RuntimeAiGateway};
 use crate::state::{with_pool, AppState};
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
@@ -74,12 +76,14 @@ impl AppState {
             .fetch_all(pool)
             .await
         })?;
-        let mut options = vec![environment_option(&self.config.ai)];
+        let gateway = self.ai_gateway_snapshot();
+        let mut options = vec![gateway_default_option(&gateway)];
         options.extend(stored.into_iter().map(stored_view));
         Ok(options)
     }
 
     pub async fn ai_model_choices(&self) -> Result<Vec<AiModelChoice>, sqlx::Error> {
+        let fast_model = self.ai_gateway_snapshot().effective_config.fast_model.clone();
         Ok(self
             .ai_model_options()
             .await?
@@ -91,7 +95,7 @@ impl AppState {
                 provider: option.provider,
                 model: option.model,
                 fast_model: (option.source == "environment")
-                    .then(|| self.config.ai.fast_model.clone())
+                    .then(|| fast_model.clone())
                     .flatten(),
                 ready: option.ready,
             })
@@ -103,6 +107,7 @@ impl AppState {
         requested_id: Option<Uuid>,
         thinking_enabled: bool,
     ) -> Result<Option<ResolvedAiModel>, sqlx::Error> {
+        let gateway = self.ai_gateway_snapshot();
         let id = requested_id.filter(|id| !id.is_nil());
         let option = match id {
             Some(id) => self
@@ -110,9 +115,11 @@ impl AppState {
                 .await?
                 .into_iter()
                 .find(|option| option.id == id && option.enabled),
-            None => Some(environment_option(&self.config.ai)),
+            None => Some(gateway_default_option(&gateway)),
         };
-        Ok(option.and_then(|option| resolve_option(option, &self.config.ai, id, thinking_enabled)))
+        Ok(option.and_then(|option| {
+            resolve_option_with_gateway(option, &gateway, id, thinking_enabled)
+        }))
     }
 
     pub async fn create_ai_model_option(
@@ -210,19 +217,20 @@ fn valid_text(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.chars().count() <= max
 }
 
-fn environment_option(config: &AiConfig) -> AiModelOptionView {
+fn gateway_default_option(gateway: &RuntimeAiGateway) -> AiModelOptionView {
+    let config = &gateway.effective_config;
     AiModelOptionView {
         id: Uuid::nil(),
-        label: "默认环境配置".into(),
+        label: "默认网关配置".into(),
         provider: config.provider.clone(),
         base_url: config.base_url.clone().unwrap_or_default(),
         model: config.model.clone(),
         api_key_env: config.api_key_env.clone(),
         enabled: config.enabled,
-        ready: config.runtime_status() == AiRuntimeStatus::Ready,
+        ready: gateway.status() == AiRuntimeStatus::Ready,
         source: "environment".into(),
         created_at: None,
-        updated_at: None,
+        updated_at: Some(gateway.settings.updated_at),
     }
 }
 
@@ -244,18 +252,16 @@ fn stored_view(option: StoredAiModelOption) -> AiModelOptionView {
     }
 }
 
-fn resolve_option(
+fn resolve_option_with_gateway(
     option: AiModelOptionView,
-    defaults: &AiConfig,
+    gateway: &RuntimeAiGateway,
     id: Option<Uuid>,
     thinking_enabled: bool,
 ) -> Option<ResolvedAiModel> {
     if !option.enabled || !option.ready {
         return None;
     }
-    let mut config = defaults.clone();
-    config.enabled = true;
-    config.provider = option.provider.clone();
+    let defaults = &gateway.effective_config;
     let model = if id.is_none() && !thinking_enabled {
         defaults
             .fast_model
@@ -266,11 +272,14 @@ fn resolve_option(
     } else {
         option.model.clone()
     };
-    config.model = model.clone();
-    config.fast_model = None;
-    config.base_url = (!option.base_url.is_empty()).then(|| option.base_url.clone());
-    config.api_key_env = option.api_key_env.clone();
-    config.resolved_api_key()?;
+    if id.is_some() {
+        let mut config = defaults.clone();
+        config.enabled = true;
+        config.api_key_env = option.api_key_env.clone();
+        config.resolved_api_key()?;
+    } else {
+        gateway.effective_api_key.as_ref()?;
+    }
     Some(ResolvedAiModel {
         id,
         provider: option.provider,
@@ -295,10 +304,10 @@ mod tests {
             base_url: Some("https://ai.example/v1".into()),
             ..AiConfig::default()
         };
-
-        let fast = resolve_option(environment_option(&config), &config, None, false).unwrap();
-        let reasoning = resolve_option(environment_option(&config), &config, None, true).unwrap();
-
+        let gateway = RuntimeAiGateway::from_sources(&config, None);
+        let opt = gateway_default_option(&gateway);
+        let fast = resolve_option_with_gateway(opt.clone(), &gateway, None, false).unwrap();
+        let reasoning = resolve_option_with_gateway(opt, &gateway, None, true).unwrap();
         assert_eq!(fast.model, "fast-model");
         assert_eq!(reasoning.model, "reasoning-model");
     }
