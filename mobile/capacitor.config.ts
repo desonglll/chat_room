@@ -4,7 +4,7 @@ const liveReloadUrl = process.env.CAP_SERVER_URL?.trim() || undefined
 const productionHost = new URL(process.env.VITE_API_BASE?.trim() || 'https://chat.sd-machine.online').hostname
 
 const config: CapacitorConfig = {
-  appId: 'online.sdmachine.chat',
+  appId: 'com.shinoda.chat',
   appName: 'Echo Chat',
   webDir: '../packages/web/dist',
   server: {

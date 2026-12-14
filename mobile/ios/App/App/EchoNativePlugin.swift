@@ -26,7 +26,7 @@ public final class EchoNativePlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     private let keychain = KeychainStore()
-    private let logger = Logger(subsystem: "online.sdmachine.chat", category: "EchoNative")
+    private let logger = Logger(subsystem: "com.shinoda.chat", category: "EchoNative")
 
     @objc func getSecureItem(_ call: CAPPluginCall) {
         guard let key = call.getString("key"), !key.isEmpty else {

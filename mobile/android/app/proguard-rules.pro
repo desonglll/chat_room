@@ -3,5 +3,5 @@
 -keepclassmembers class * {
     @com.getcapacitor.PluginMethod <methods>;
 }
--keep class online.sdmachine.chat.plugins.** { *; }
+-keep class com.shinoda.chat.plugins.** { *; }
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod

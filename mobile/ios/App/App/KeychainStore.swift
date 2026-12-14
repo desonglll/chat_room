@@ -10,7 +10,7 @@ enum KeychainError: Error {
 struct KeychainStore: Sendable {
     let service: String
 
-    init(service: String = "online.sdmachine.chat.secure") {
+    init(service: String = "com.shinoda.chat.secure") {
         self.service = service
     }
 

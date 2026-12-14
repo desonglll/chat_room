@@ -14,10 +14,10 @@ if (keystorePropsFile.exists()) {
 }
 
 android {
-    namespace = "online.sdmachine.chat"
+    namespace = "com.shinoda.chat"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "online.sdmachine.chat"
+        applicationId "com.shinoda.chat"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

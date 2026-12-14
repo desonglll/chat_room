@@ -1,4 +1,4 @@
-package online.sdmachine.chat
+package com.shinoda.chat
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -10,8 +10,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.getcapacitor.BridgeActivity
 import com.getcapacitor.BridgeWebChromeClient
-import online.sdmachine.chat.plugins.EchoNativePlugin
-import online.sdmachine.chat.plugins.NotificationHelper
+import com.shinoda.chat.plugins.EchoNativePlugin
+import com.shinoda.chat.plugins.NotificationHelper
 
 class MainActivity : BridgeActivity() {
     private var pendingWebPermission: PermissionRequest? = null

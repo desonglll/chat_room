@@ -21,7 +21,7 @@ packages/
         ├── haptics.ts            # 触觉反馈
         └── nativePush.ts         # APNs / FCM 推送注册与三档隐私详细度同步
 mobile/
-├── capacitor.config.ts           # 应用标识 online.sdmachine.chat、WKWebView/Android 调优、Live Reload
+├── capacitor.config.ts           # 应用标识 com.shinoda.chat、WKWebView/Android 调优、Live Reload
 ├── package.json                  # Capacitor 9 + 14 个官方插件与标准构建脚本
 ├── ios/App/App/
 │   ├── EchoViewController.swift  # 自定义 CAPBridgeViewController（注册 EchoNative、内联媒体、禁回弹、后台毛玻璃）
@@ -33,7 +33,7 @@ mobile/
 │   └── App.entitlements          # Associated Domains (Universal Links) + APS
 └── android/app/src/main/
     ├── AndroidManifest.xml       # 权限、FileProvider、Deep Links (echochat://) 与 Android App Links
-    └── java/online/sdmachine/chat/
+    └── java/com/shinoda/chat/
         ├── MainActivity.kt       # 注册 EchoNative、WebChromeClient 音视频权限授权、Edge-to-Edge、通知通道
         └── plugins/
             ├── EchoNativePlugin.kt    # Kotlin 原生插件（12 项原生能力）
@@ -107,13 +107,13 @@ CHAT_ROOM_FCM_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KE
 CHAT_ROOM_APNS_ENABLED=true
 CHAT_ROOM_APNS_TEAM_ID=YOUR_TEAM_ID
 CHAT_ROOM_APNS_KEY_ID=YOUR_KEY_ID
-CHAT_ROOM_APNS_BUNDLE_ID=online.sdmachine.chat
+CHAT_ROOM_APNS_BUNDLE_ID=com.shinoda.chat
 CHAT_ROOM_APNS_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
 CHAT_ROOM_APNS_SANDBOX=false
 
 # Universal Links & Android App Links（自动由 /.well-known/* 提供 JSON）
-CHAT_ROOM_APPLE_APP_IDS=YOUR_TEAM_ID.online.sdmachine.chat
-CHAT_ROOM_ANDROID_APP_PACKAGE=online.sdmachine.chat
+CHAT_ROOM_APPLE_APP_IDS=YOUR_TEAM_ID.com.shinoda.chat
+CHAT_ROOM_ANDROID_APP_PACKAGE=com.shinoda.chat
 CHAT_ROOM_ANDROID_SHA256_CERT_FINGERPRINTS=AA:BB:CC:...
 ```
 

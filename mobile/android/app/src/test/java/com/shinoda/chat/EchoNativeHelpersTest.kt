@@ -1,7 +1,7 @@
-package online.sdmachine.chat
+package com.shinoda.chat
 
-import online.sdmachine.chat.plugins.NativeMediaSaver
-import online.sdmachine.chat.plugins.NotificationHelper
+import com.shinoda.chat.plugins.NativeMediaSaver
+import com.shinoda.chat.plugins.NotificationHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

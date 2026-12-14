@@ -1,4 +1,4 @@
-package online.sdmachine.chat.plugins
+package com.shinoda.chat.plugins
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -68,8 +68,8 @@ class SecurePrefsStore(context: Context) {
 
     companion object {
         private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
-        private const val KEY_ALIAS = "online.sdmachine.chat.aes256"
-        private const val PREFS_NAME = "online.sdmachine.chat.secure"
+        private const val KEY_ALIAS = "com.shinoda.chat.aes256"
+        private const val PREFS_NAME = "com.shinoda.chat.secure"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_BITS = 128
     }

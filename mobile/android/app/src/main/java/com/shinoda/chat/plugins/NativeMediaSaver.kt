@@ -1,4 +1,4 @@
-package online.sdmachine.chat.plugins
+package com.shinoda.chat.plugins
 
 import android.content.ContentValues
 import android.content.Context

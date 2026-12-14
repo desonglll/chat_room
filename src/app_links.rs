@@ -109,8 +109,8 @@ mod tests {
         config.security.cors_allowed_origins =
             vec!["capacitor://localhost".into(), "https://localhost".into()];
         config.app_links = AppLinksConfig {
-            apple_app_ids: vec!["TEAM123456.online.sdmachine.chat".into()],
-            android_package_name: "online.sdmachine.chat".into(),
+            apple_app_ids: vec!["TEAM123456.com.shinoda.chat".into()],
+            android_package_name: "com.shinoda.chat".into(),
             android_sha256_cert_fingerprints: vec!["AA:BB:CC".into()],
         };
         let state = Arc::new(AppState::new_with_config(&config).await.unwrap());

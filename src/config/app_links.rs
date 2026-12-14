@@ -6,9 +6,9 @@ use serde::Deserialize;
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct AppLinksConfig {
-    /// Apple `<TEAM_ID>.<BUNDLE_ID>` entries, e.g. `ABCDE12345.online.sdmachine.chat`.
+    /// Apple `<TEAM_ID>.<BUNDLE_ID>` entries, e.g. `ABCDE12345.com.shinoda.chat`.
     pub apple_app_ids: Vec<String>,
-    /// Android application package name, e.g. `online.sdmachine.chat`.
+    /// Android application package name, e.g. `com.shinoda.chat`.
     pub android_package_name: String,
     /// Android signing certificate SHA-256 fingerprints (`AA:BB:...`).
     pub android_sha256_cert_fingerprints: Vec<String>,

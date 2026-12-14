@@ -1,4 +1,4 @@
-package online.sdmachine.chat.plugins
+package com.shinoda.chat.plugins
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
