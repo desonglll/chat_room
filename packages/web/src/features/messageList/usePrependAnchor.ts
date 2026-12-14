@@ -24,6 +24,8 @@ const GUARD_MS = 600
 const RESTORE_MS = 1_500
 /** Ignore residual upward trackpad inertia for a brief window right after a prepend pins. */
 const WHEEL_INERTIA_GRACE_MS = 180
+/** Distance from bottom beyond which an upward scrollTop movement disengages bottom stickiness. */
+const UPWARD_ESCAPE_GAP_PX = 48
 
 interface PinnedAnchor {
   key: string
@@ -59,6 +61,7 @@ export interface PrependAnchorGuard {
 export function usePrependAnchor(): PrependAnchorGuard {
   const pinned = useRef<PinnedAnchor | null>(null)
   const stickBottom = useRef(true)
+  const lastScrollTop = useRef(0)
   const scroller = useRef<HTMLElement | null>(null)
   const detach = useRef<(() => void) | null>(null)
 
@@ -85,6 +88,7 @@ export function usePrependAnchor(): PrependAnchorGuard {
 
   const stickToBottom = useCallback((active: boolean) => {
     stickBottom.current = active
+    if (scroller.current) lastScrollTop.current = scroller.current.scrollTop
   }, [])
 
   const attach = useCallback((element: HTMLElement | Window | null) => {
@@ -93,6 +97,7 @@ export function usePrependAnchor(): PrependAnchorGuard {
     scroller.current = element instanceof HTMLElement ? element : null
     const target = scroller.current
     if (!target) return
+    lastScrollTop.current = target.scrollTop
     const restore = () => {
       const anchor = pinned.current
       if (anchor) {
@@ -102,18 +107,37 @@ export function usePrependAnchor(): PrependAnchorGuard {
           const top = rowTop(target, anchor.key)
           if (top !== null) {
             const delta = top - anchor.top
-            if (Math.abs(delta) >= 1) target.scrollTop += delta
+            if (Math.abs(delta) >= 1) {
+              target.scrollTop += delta
+              lastScrollTop.current = target.scrollTop
+            }
           }
           return
         }
       }
       if (!stickBottom.current) return
       const gap = target.scrollHeight - target.clientHeight - target.scrollTop
-      if (gap > 1) target.scrollTop = target.scrollHeight - target.clientHeight
+      // If scrollTop moved upward (scrollbar drag, keyboard, momentum), stand down instead of yanking.
+      if (gap > UPWARD_ESCAPE_GAP_PX && target.scrollTop < lastScrollTop.current - 4) {
+        stickBottom.current = false
+        lastScrollTop.current = target.scrollTop
+        return
+      }
+      if (gap > 1) {
+        target.scrollTop = target.scrollHeight - target.clientHeight
+        lastScrollTop.current = target.scrollTop
+      }
     }
     const standDownAll = () => {
       pinned.current = null
       stickBottom.current = false
+    }
+    const onScroll = () => {
+      const gap = target.scrollHeight - target.clientHeight - target.scrollTop
+      if (gap > UPWARD_ESCAPE_GAP_PX && target.scrollTop < lastScrollTop.current - 2) {
+        stickBottom.current = false
+      }
+      lastScrollTop.current = target.scrollTop
     }
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY < 0) stickBottom.current = false
@@ -135,12 +159,14 @@ export function usePrependAnchor(): PrependAnchorGuard {
     observer.observe(target)
     const list = target.querySelector('[data-testid="virtuoso-item-list"]') ?? target.firstElementChild
     if (list) observer.observe(list)
+    target.addEventListener('scroll', onScroll, { passive: true })
     target.addEventListener('wheel', onWheel, { passive: true })
     target.addEventListener('touchstart', standDownAll, { passive: true })
     target.addEventListener('keydown', onKeyDown)
     target.addEventListener('pointerdown', standDownAll)
     detach.current = () => {
       observer.disconnect()
+      target.removeEventListener('scroll', onScroll)
       target.removeEventListener('wheel', onWheel)
       target.removeEventListener('touchstart', standDownAll)
       target.removeEventListener('keydown', onKeyDown)
