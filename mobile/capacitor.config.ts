@@ -31,8 +31,10 @@ const config: CapacitorConfig = {
   },
   plugins: {
     Keyboard: {
-      resize: 'body',
-      resizeOnFullScreen: true,
+      // Native iOS EchoRootViewController & Android WindowInsetsAnimationCompat own
+      // frame-synchronized WebView + composer resizing; disable plugin body hacks.
+      resize: 'none',
+      resizeOnFullScreen: false,
     },
     SplashScreen: {
       launchAutoHide: false,

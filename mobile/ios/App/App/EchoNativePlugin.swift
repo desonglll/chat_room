@@ -23,6 +23,10 @@ public final class EchoNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "clearChatNotifications", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "configureAudioSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getDeviceInfo", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "configureComposer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setComposerText", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "focusComposer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "blurComposer", returnType: CAPPluginReturnPromise),
     ]
 
     private let keychain = KeychainStore()
@@ -219,5 +223,80 @@ public final class EchoNativePlugin: CAPPlugin, CAPBridgedPlugin {
                 "osVersion": UIDevice.current.systemVersion,
             ])
         }
+    }
+
+    @objc func configureComposer(_ call: CAPPluginCall) {
+        let config = NativeComposerConfig(
+            visible: call.getBool("visible") ?? false,
+            chatId: call.getString("chatId"),
+            text: call.getString("text"),
+            placeholder: call.getString("placeholder") ?? "消息",
+            mode: call.getString("mode") ?? "none",
+            barTitle: call.getString("barTitle") ?? "",
+            barBody: call.getString("barBody") ?? "",
+            canSend: call.getBool("canSend") ?? true,
+            canEdit: call.getBool("canEdit") ?? true,
+            overLimit: call.getBool("overLimit") ?? false,
+            charCounter: call.getString("charCounter") ?? "",
+            emojiOpen: call.getBool("emojiOpen") ?? false,
+            attachEnabled: call.getBool("attachEnabled") ?? true,
+            theme: NativeComposerTheme.parse(call.getObject("theme"))
+        )
+        Task { @MainActor in
+            (self.bridge?.viewController as? EchoViewController)?.rootHost?.configureComposer(config)
+            call.resolve()
+        }
+    }
+
+    @objc func setComposerText(_ call: CAPPluginCall) {
+        let text = call.getString("text") ?? ""
+        let selectionStart = call.getInt("selectionStart")
+        let selectionEnd = call.getInt("selectionEnd")
+        Task { @MainActor in
+            (self.bridge?.viewController as? EchoViewController)?.rootHost?.setComposerText(
+                text,
+                selectionStart: selectionStart,
+                selectionEnd: selectionEnd
+            )
+            call.resolve()
+        }
+    }
+
+    @objc func focusComposer(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            (self.bridge?.viewController as? EchoViewController)?.rootHost?.focusComposer()
+            call.resolve()
+        }
+    }
+
+    @objc func blurComposer(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            (self.bridge?.viewController as? EchoViewController)?.rootHost?.blurComposer()
+            call.resolve()
+        }
+    }
+
+    func emitComposerTextChange(text: String, selectionStart: Int, selectionEnd: Int) {
+        notifyListeners("composerTextChange", data: [
+            "text": text,
+            "selectionStart": selectionStart,
+            "selectionEnd": selectionEnd,
+        ])
+    }
+
+    func emitComposerSend(text: String) {
+        notifyListeners("composerSend", data: ["text": text])
+    }
+
+    func emitComposerAction(action: String) {
+        notifyListeners("composerAction", data: ["action": action])
+    }
+
+    func emitComposerHeightChange(height: Int, keyboardHeight: Int, keyboardOpen: Bool) {
+        notifyListeners("composerHeightChange", data: [
+            "height": height,
+            "keyboardHeight": keyboardHeight,
+            "keyboardOpen": keyboardOpen,
+        ])
     }
 }

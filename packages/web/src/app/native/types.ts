@@ -79,6 +79,51 @@ export interface CapacitorStatusBarPlugin {
   setOverlaysWebView(options: { overlay: boolean }): Promise<void>
 }
 
+/** Live semantic colors forwarded from active Web CSS theme to native composer bars. */
+export interface NativeComposerTheme {
+  bg: string
+  surface: string
+  fieldBg: string
+  text: string
+  secondaryText: string
+  accent: string
+  divider: string
+  danger: string
+  isDark: boolean
+}
+
+export type NativeComposerMode = 'none' | 'reply' | 'edit' | 'forward'
+export type NativeComposerAction = 'attach' | 'toggleEmoji' | 'voice' | 'barTap' | 'barCancel' | 'sendMenu'
+
+export interface NativeComposerConfig {
+  visible: boolean
+  chatId?: string
+  text?: string
+  placeholder?: string
+  mode?: NativeComposerMode
+  barTitle?: string
+  barBody?: string
+  canSend?: boolean
+  canEdit?: boolean
+  overLimit?: boolean
+  charCounter?: string
+  emojiOpen?: boolean
+  attachEnabled?: boolean
+  theme?: NativeComposerTheme
+}
+
+export interface NativeComposerTextEvent {
+  text: string
+  selectionStart: number
+  selectionEnd: number
+}
+
+export interface NativeComposerHeightEvent {
+  height: number
+  keyboardHeight: number
+  keyboardOpen: boolean
+}
+
 /** Custom native Swift (iOS) & Kotlin (Android) plugin for capabilities WebViews lack. */
 export interface EchoNativePlugin {
   getSecureItem(options: { key: string }): Promise<{ value: string | null }>
@@ -103,4 +148,21 @@ export interface EchoNativePlugin {
   clearChatNotifications(options: { tag?: string }): Promise<void>
   configureAudioSession(options: { mode: 'playback' | 'record' }): Promise<void>
   getDeviceInfo(): Promise<{ platform: string; appVersion: string; buildNumber: string; osVersion: string }>
+  configureComposer(options: NativeComposerConfig): Promise<void>
+  setComposerText(options: { text: string; selectionStart?: number; selectionEnd?: number }): Promise<void>
+  focusComposer(): Promise<void>
+  blurComposer(): Promise<void>
+  addListener(
+    event: 'composerTextChange',
+    listener: (data: NativeComposerTextEvent) => void,
+  ): Promise<PluginListenerHandle>
+  addListener(event: 'composerSend', listener: (data: { text: string }) => void): Promise<PluginListenerHandle>
+  addListener(
+    event: 'composerAction',
+    listener: (data: { action: NativeComposerAction }) => void,
+  ): Promise<PluginListenerHandle>
+  addListener(
+    event: 'composerHeightChange',
+    listener: (data: NativeComposerHeightEvent) => void,
+  ): Promise<PluginListenerHandle>
 }

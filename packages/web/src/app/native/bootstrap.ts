@@ -11,6 +11,7 @@ import { browserStorage } from '../platform'
 import { revalidateSession, SESSION_STORAGE_KEY } from '../session'
 import { getNativePlugin, nativePlatform } from './detect'
 import { getSecureItem, removeSecureItem, setSecureItem } from './echoNative'
+import { subscribeNativeComposerEvents } from './nativeComposer'
 import { bindNativePushRouting } from './nativePush'
 import type {
   CapacitorAppPlugin,
@@ -74,19 +75,38 @@ function bindThemeStatusBar(settingsStore: SettingsStore): void {
 }
 
 function bindKeyboard(): void {
-  const keyboard = getNativePlugin<CapacitorKeyboardPlugin>('Keyboard')
-  if (!keyboard) return
   const root = document.documentElement
-  const onShow = (info: { keyboardHeight: number }) => {
-    root.setAttribute('data-keyboard-open', 'true')
-    if (info.keyboardHeight > 0 && window.innerHeight > info.keyboardHeight) {
-      root.style.setProperty('--tg-keyboard-height', `${Math.round(info.keyboardHeight)}px`)
+  const applyMetrics = (keyboardOpen: boolean, keyboardHeight: number, composerHeight?: number) => {
+    if (keyboardOpen) {
+      root.setAttribute('data-keyboard-open', 'true')
+      if (keyboardHeight > 0) {
+        root.style.setProperty('--tg-keyboard-height', `${Math.round(keyboardHeight)}px`)
+      }
+    } else {
+      root.removeAttribute('data-keyboard-open')
+      root.style.removeProperty('--tg-keyboard-height')
+    }
+    if (composerHeight !== undefined) {
+      if (composerHeight > 0) {
+        root.style.setProperty('--tg-native-composer-height', `${Math.round(composerHeight)}px`)
+      } else {
+        root.style.removeProperty('--tg-native-composer-height')
+      }
     }
   }
-  const onHide = () => {
-    root.removeAttribute('data-keyboard-open')
-    root.style.removeProperty('--tg-keyboard-height')
-  }
+
+  // Primary source: frame-accurate metrics from native iOS EchoRootViewController / Android MainActivity.
+  subscribeNativeComposerEvents({
+    onHeightChange: ({ height, keyboardHeight, keyboardOpen }) => {
+      applyMetrics(keyboardOpen, keyboardHeight, height)
+    },
+  })
+
+  // Fallback for platforms/versions where Keyboard plugin fires independently.
+  const keyboard = getNativePlugin<CapacitorKeyboardPlugin>('Keyboard')
+  if (!keyboard) return
+  const onShow = (info: { keyboardHeight: number }) => applyMetrics(true, info.keyboardHeight)
+  const onHide = () => applyMetrics(false, 0)
   void keyboard.addListener('keyboardWillShow', onShow)
   void keyboard.addListener('keyboardDidShow', onShow)
   void keyboard.addListener('keyboardWillHide', onHide)

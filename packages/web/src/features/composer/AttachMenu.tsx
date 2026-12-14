@@ -3,7 +3,7 @@
  * picker; «投票» opens TG-406's creation dialog (lazy: the poll form only loads when used);
  * «联系人» opens TG-410's friend picker; «位置» opens TG-407's share dialog (both lazy).
  */
-import { lazy, Suspense, useRef, useState, type ChangeEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import type { MenuItem } from '@tg/ui'
 import { IconButton, Menu } from '@tg/ui'
 import { ContactGlyph, FileGlyph, LocationGlyph, PaperclipGlyph, PhotoGlyph, PollGlyph } from './icons'
@@ -15,6 +15,12 @@ export interface AttachMenuProps {
   chatId?: string | undefined
   /** `asFiles`: picked through «文件», sent without photo/video treatment. */
   onFiles(files: File[], asFiles: boolean): void
+  /** Incremented by the native composer bar's paperclip button to toggle the menu. */
+  externalToggleSeq?: number
+  /** Placement override when anchored to the native dock (bottom-left). */
+  placement?: 'top-start' | 'top-end'
+  /** Hide the DOM trigger button when the native bar renders the paperclip. */
+  hideTrigger?: boolean
 }
 
 const PollCreateDialog = lazy(() => import('../poll/PollCreateDialog'))
@@ -23,7 +29,14 @@ const ContactPickerDialog = lazy(() => import('../contact/ContactPickerDialog'))
 // TG-407: the location dialog loads only when «位置» is used.
 const ShareLocationDialog = lazy(() => import('../location/ShareLocationDialog'))
 
-export function AttachMenu({ disabled = false, chatId, onFiles }: AttachMenuProps) {
+export function AttachMenu({
+  disabled = false,
+  chatId,
+  onFiles,
+  externalToggleSeq = 0,
+  placement = 'top-end',
+  hideTrigger = false,
+}: AttachMenuProps) {
   const [open, setOpen] = useState(false)
   const [pollOpen, setPollOpen] = useState(false)
   const [contactOpen, setContactOpen] = useState(false)
@@ -31,6 +44,14 @@ export function AttachMenu({ disabled = false, chatId, onFiles }: AttachMenuProp
   const triggerRef = useRef<HTMLButtonElement>(null)
   const mediaInput = useRef<HTMLInputElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const lastSeqRef = useRef(externalToggleSeq)
+
+  useEffect(() => {
+    if (externalToggleSeq !== lastSeqRef.current) {
+      lastSeqRef.current = externalToggleSeq
+      if (!disabled) setOpen((value) => !value)
+    }
+  }, [externalToggleSeq, disabled])
 
   const items: MenuItem[] = [
     { id: 'media', label: t('w.composer.ad02cb'), icon: <PhotoGlyph />, onSelect: () => mediaInput.current?.click() },
@@ -66,23 +87,33 @@ export function AttachMenu({ disabled = false, chatId, onFiles }: AttachMenuProp
 
   return (
     <>
-      <IconButton
-        ref={triggerRef}
-        label={t('w.composer.dba9e8')}
-        className="tg-compose__tool"
-        disabled={disabled}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <PaperclipGlyph />
-      </IconButton>
+      {hideTrigger ? (
+        <button
+          ref={triggerRef}
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          className="tg-compose__native-anchor tg-compose__native-anchor--attach"
+        />
+      ) : (
+        <IconButton
+          ref={triggerRef}
+          label={t('w.composer.dba9e8')}
+          className="tg-compose__tool"
+          disabled={disabled}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <PaperclipGlyph />
+        </IconButton>
+      )}
       <Menu
         open={open}
         onClose={() => setOpen(false)}
         anchor={triggerRef}
         triggerRef={triggerRef}
-        placement="top-end"
+        placement={placement}
         offset={8}
         items={items}
         aria-label={t('w.composer.6855b8')}

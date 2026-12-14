@@ -39,6 +39,8 @@ export interface ComposerInputOptions {
   onReplyStep?(step: -1 | 1): boolean
   /** Triggered when Cmd/Ctrl+K is pressed while text is selected (opens link input). */
   onOpenLinkEditor?(): void
+  /** Called when emoji/mention/format updates text programmatically without a DOM textarea. */
+  onProgrammaticTextChange?(text: string, selection: TextSelection): void
 }
 
 export interface ComposerInputHandle {
@@ -54,6 +56,7 @@ export interface ComposerInputHandle {
   insertCustom(emoji: PickedCustomEmoji): void
   calcError: string
   syncSelection(): void
+  syncExternalSelection(next: TextSelection): void
   clearSelection(): void
   onCompositionStart(): void
   onCompositionEnd(): void
@@ -96,12 +99,16 @@ export function useComposerInput(options: ComposerInputOptions): ComposerInputHa
   // Restore the caret after a programmatic edit once React has written the new value.
   useLayoutEffect(() => {
     const target = pendingCaret.current
-    const element = textareaRef.current
-    if (!target || !element) return
+    if (!target) return
     pendingCaret.current = null
-    if (pendingFocus.current) element.focus()
+    const element = textareaRef.current
+    if (element) {
+      if (pendingFocus.current) element.focus()
+      element.setSelectionRange(target.start, target.end)
+    } else {
+      options.onProgrammaticTextChange?.(text, target)
+    }
     pendingFocus.current = true
-    element.setSelectionRange(target.start, target.end)
     setSelection(target)
   }, [text])
 
@@ -125,6 +132,10 @@ export function useComposerInput(options: ComposerInputOptions): ComposerInputHa
     const element = textareaRef.current
     if (!element) return
     const next = { start: element.selectionStart, end: element.selectionEnd }
+    setSelection((current) => (current.start === next.start && current.end === next.end ? current : next))
+  }
+
+  function syncExternalSelection(next: TextSelection) {
     setSelection((current) => (current.start === next.start && current.end === next.end ? current : next))
   }
 
@@ -276,6 +287,7 @@ export function useComposerInput(options: ComposerInputOptions): ComposerInputHa
     insertCustom,
     calcError,
     syncSelection,
+    syncExternalSelection,
     clearSelection,
     onCompositionStart() {
       composingRef.current = true

@@ -1,0 +1,53 @@
+/* Native iOS/Android composer dock: zero-height floating anchor sitting flush above the native bar. */
+
+.tg-compose--native-dock {
+  display: block;
+  padding: 0;
+  min-height: 0;
+  height: 0;
+  overflow: visible;
+}
+
+.tg-compose__native-float {
+  position: absolute;
+  inset-inline: var(--tg-space-2);
+  bottom: var(--tg-space-2);
+  z-index: 2;
+  background: var(--tg-surface-raised);
+  border-radius: var(--tg-radius-lg);
+  box-shadow: var(--tg-shadow-menu);
+}
+
+.tg-compose__notice--native {
+  position: absolute;
+  inset-inline: var(--tg-space-2);
+  bottom: var(--tg-space-2);
+  z-index: 2;
+  padding: var(--tg-space-1-5) var(--tg-space-3);
+  border-radius: var(--tg-radius-md);
+  background: var(--tg-surface-raised);
+  box-shadow: var(--tg-shadow-menu);
+}
+
+.tg-compose__native-anchor {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tg-compose__native-anchor--attach {
+  inset-inline-start: 16px;
+}
+
+.tg-compose__native-anchor--emoji {
+  inset-inline-end: 60px;
+}
+
+.tg-compose__native-anchor--send {
+  inset-inline-end: 16px;
+}

@@ -21,6 +21,8 @@
 		E1000003302683E0004C1ED7 /* EchoNativePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000004302683E0004C1ED7 /* EchoNativePlugin.swift */; };
 		E1000005302683E0004C1ED7 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000006302683E0004C1ED7 /* KeychainStore.swift */; };
 		E1000007302683E0004C1ED7 /* NativeMediaSaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000008302683E0004C1ED7 /* NativeMediaSaver.swift */; };
+		E1000011302683E0004C1ED7 /* EchoRootViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000012302683E0004C1ED7 /* EchoRootViewController.swift */; };
+		E1000013302683E0004C1ED7 /* EchoNativeComposerBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000014302683E0004C1ED7 /* EchoNativeComposerBar.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -40,6 +42,8 @@
 		E1000006302683E0004C1ED7 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
 		E1000008302683E0004C1ED7 /* NativeMediaSaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMediaSaver.swift; sourceTree = "<group>"; };
 		E1000009302683E0004C1ED7 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
+		E1000012302683E0004C1ED7 /* EchoRootViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoRootViewController.swift; sourceTree = "<group>"; };
+		E1000014302683E0004C1ED7 /* EchoNativeComposerBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoNativeComposerBar.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -82,6 +86,8 @@
 				E1000004302683E0004C1ED7 /* EchoNativePlugin.swift */,
 				E1000006302683E0004C1ED7 /* KeychainStore.swift */,
 				E1000008302683E0004C1ED7 /* NativeMediaSaver.swift */,
+				E1000012302683E0004C1ED7 /* EchoRootViewController.swift */,
+				E1000014302683E0004C1ED7 /* EchoNativeComposerBar.swift */,
 				E1000009302683E0004C1ED7 /* App.entitlements */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -180,6 +186,8 @@
 				E1000003302683E0004C1ED7 /* EchoNativePlugin.swift in Sources */,
 				E1000005302683E0004C1ED7 /* KeychainStore.swift in Sources */,
 				E1000007302683E0004C1ED7 /* NativeMediaSaver.swift in Sources */,
+				E1000011302683E0004C1ED7 /* EchoRootViewController.swift in Sources */,
+				E1000013302683E0004C1ED7 /* EchoNativeComposerBar.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -311,6 +319,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 623U3R43VS;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -333,6 +342,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 623U3R43VS;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (

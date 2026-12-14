@@ -14,6 +14,7 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.shinoda.chat.MainActivity
 import java.util.concurrent.Executors
 
 @CapacitorPlugin(name = "EchoNative")
@@ -219,6 +220,87 @@ class EchoNativePlugin : Plugin() {
                 put("appVersion", pkgInfo.versionName ?: "1.0")
                 put("buildNumber", buildNumber)
                 put("osVersion", Build.VERSION.RELEASE ?: "")
+            },
+        )
+    }
+
+    @PluginMethod
+    fun configureComposer(call: PluginCall) {
+        val config = NativeComposerConfig(
+            visible = call.getBoolean("visible") ?: false,
+            chatId = call.getString("chatId"),
+            text = call.getString("text"),
+            placeholder = call.getString("placeholder") ?: "消息",
+            mode = call.getString("mode") ?: "none",
+            barTitle = call.getString("barTitle") ?: "",
+            barBody = call.getString("barBody") ?: "",
+            canSend = call.getBoolean("canSend") ?: true,
+            canEdit = call.getBoolean("canEdit") ?: true,
+            overLimit = call.getBoolean("overLimit") ?: false,
+            charCounter = call.getString("charCounter") ?: "",
+            emojiOpen = call.getBoolean("emojiOpen") ?: false,
+            attachEnabled = call.getBoolean("attachEnabled") ?: true,
+            theme = NativeComposerTheme.parse(call.getObject("theme")),
+        )
+        activity.runOnUiThread {
+            (activity as? MainActivity)?.configureComposer(config)
+            call.resolve()
+        }
+    }
+
+    @PluginMethod
+    fun setComposerText(call: PluginCall) {
+        val text = call.getString("text") ?: ""
+        val selectionStart = call.getInt("selectionStart")
+        val selectionEnd = call.getInt("selectionEnd")
+        activity.runOnUiThread {
+            (activity as? MainActivity)?.setComposerText(text, selectionStart, selectionEnd)
+            call.resolve()
+        }
+    }
+
+    @PluginMethod
+    fun focusComposer(call: PluginCall) {
+        activity.runOnUiThread {
+            (activity as? MainActivity)?.focusComposer()
+            call.resolve()
+        }
+    }
+
+    @PluginMethod
+    fun blurComposer(call: PluginCall) {
+        activity.runOnUiThread {
+            (activity as? MainActivity)?.blurComposer()
+            call.resolve()
+        }
+    }
+
+    fun emitComposerTextChange(text: String, selectionStart: Int, selectionEnd: Int) {
+        notifyListeners(
+            "composerTextChange",
+            JSObject().apply {
+                put("text", text)
+                put("selectionStart", selectionStart)
+                put("selectionEnd", selectionEnd)
+            },
+        )
+    }
+
+    fun emitComposerSend(text: String) {
+        notifyListeners("composerSend", JSObject().put("text", text))
+    }
+
+    fun emitComposerAction(action: String) {
+        notifyListeners("composerAction", JSObject().put("action", action))
+    }
+
+    fun emitComposerHeightChange(heightDp: Int, keyboardHeightDp: Int, keyboardOpen: Boolean) {
+        notifyListeners(
+            "composerHeightChange",
+            JSObject().apply {
+                put("height", heightDp)
+                put("keyboardHeight", keyboardHeightDp)
+                put("keyboardOpen", keyboardOpen)
             },
         )
     }

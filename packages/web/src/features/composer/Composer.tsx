@@ -2,7 +2,7 @@
  * TG-104/OP-205 — Telegram-parity composer: emoji, auto-growing textarea (reply/edit/forward
  * bar, @mention list, format toolbar, link preview), attach menu, and send ↔ voice button.
  */
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ClipboardEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ChatMember, Sticker } from '@tg/core'
 import {
   activeComposerBar,
@@ -22,20 +22,10 @@ import { nextReplyTarget } from '../shortcuts/keymap'
 import { ComposerBar } from './ComposerBar'
 import { ComposerRightSlot } from './ComposerRightSlot'
 import type { ComposerSessionApi } from './composerController'
-import { extractPastedFiles, isSingleHttpUrl, isTouchPhoneDevice } from './composerPaste'
-import { DropZone } from './DropZone'
-const ComposerLinkPreview = lazy(() =>
-  import('../linkPreview/ComposerLinkPreview').then((m) => ({ default: m.ComposerLinkPreview })),
-)
-const FormatToolbar = lazy(() => import('./FormatToolbar').then((m) => ({ default: m.FormatToolbar })))
-const StickerSuggestions = lazy(() =>
-  import('../sticker/suggest/StickerSuggestions').then((m) => ({ default: m.StickerSuggestions })),
-)
+import { handleComposerPaste, isTouchPhoneDevice } from './composerPaste'
+import { isNativeApp } from '../../app/native/detect'
 import { SmileGlyph } from './icons'
-import { MentionPopup, mentionOptionId } from './MentionPopup'
-
-const ScheduledEntry = lazy(() => import('./ScheduledEntry').then((m) => ({ default: m.ScheduledEntry })))
-const PendingDialog = lazy(() => import('./PendingDialog').then((m) => ({ default: m.PendingDialog })))
+import { ComposerOverlays, ComposerPendingDialog } from './ComposerOverlays'
 import { useComposerController } from './useComposerController'
 import { useComposerEffects } from './useComposerEffects'
 import { useComposerInput } from './useComposerInput'
@@ -44,6 +34,10 @@ import { stickerLibrary } from '../sticker/stickerLibrary'
 import { t } from '../../i18n/index'
 import { useForwardNotice } from './forwardNotice'
 import { lastOwnMessageId, replyableIds } from './composerTimeline'
+
+const ScheduledEntry = lazy(() => import('./ScheduledEntry').then((m) => ({ default: m.ScheduledEntry })))
+const DropZone = lazy(() => import('./DropZone').then((m) => ({ default: m.DropZone })))
+const NativeComposerHost = lazy(() => import('./NativeComposerDock').then((m) => ({ default: m.NativeComposerHost })))
 
 export interface ComposerProps {
   chatId: string
@@ -82,6 +76,7 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
   const emojiRef = useRef<HTMLButtonElement>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [linkSeq, setLinkSeq] = useState(0)
+  const [nativeActive, setNativeActive] = useState(false)
   const mentionListId = useId()
   const pending = usePendingBatch(chatId, controller, replyTo)
 
@@ -108,6 +103,10 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
     sendShortcut,
     onSubmit: submit,
     onOpenLinkEditor: () => setLinkSeq((seq) => seq + 1),
+    onProgrammaticTextChange: (next, caret) => {
+      if (!isNativeApp()) return
+      void import('../../app/native/nativeComposer').then((m) => m.setNativeComposerText(next, caret.start, caret.end))
+    },
     onEditLast: () => {
       const id = lastOwnMessageId(chatId, currentUserId)
       return id ? controller.edit(id) : false
@@ -160,23 +159,6 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
     onFiles: addFiles,
   })
 
-  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = bar.kind === 'edit' ? [] : extractPastedFiles(event.clipboardData)
-    if (files.length > 0) {
-      event.preventDefault()
-      addFiles(files, false)
-      return
-    }
-    // Telegram shortcut: pasting a URL over selected text turns it into a markdown link.
-    const el = input.textareaRef.current
-    const pasted = event.clipboardData.getData('text/plain')
-    if (el && el.selectionStart !== el.selectionEnd && isSingleHttpUrl(pasted)) {
-      event.preventDefault()
-      input.format('link', pasted.trim())
-    }
-  }
-
-  // TG-303: a sticker goes out over HTTP (not the socket) and consumes the reply bar.
   const sendSticker = (sticker: Sticker) => {
     if (!canSend) return
     void stickerLibrary().send({ chatId, sticker, replyTo })
@@ -186,162 +168,170 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
   const charCount = [...text].length
   const overLimit = charCount > MAX_MESSAGE_CHARS
   const showCounter = charCount >= COUNTER_THRESHOLD
+  const counterCopy = showCounter
+    ? overLimit
+      ? t('w.ux.charsOver', charCount - MAX_MESSAGE_CHARS)
+      : t('w.ux.charsLeft', MAX_MESSAGE_CHARS - charCount)
+    : ''
   const hasPayload = text.trim() !== '' || bar.kind === 'forward'
   const showSend = hasPayload || bar.kind === 'edit'
   const calc = !edit && ARITHMETIC.test(text) ? evaluateArithmeticExpression(text) : null
-  const selecting = input.selection.start !== input.selection.end
   const mentionOpen = input.mentionCandidates.length > 0
   const enterKeyHint = isTouchPhoneDevice() || sendShortcut === 'shift-enter' ? 'enter' : 'send'
+  const placeholder = edit ? t('w.composer.4c92ed') : t('w.composer.ae4564')
+  const notices = [
+    forwardNotice,
+    input.calcError,
+    pending.rejected.length > 0 && pending.batch.items.length === 0
+      ? joinClauses(pending.rejected.map((file) => labelled(file.name, file.reason)))
+      : '',
+  ].filter((msg): msg is string => Boolean(msg))
+
+  const nativeHost = isNativeApp() ? (
+    <Suspense fallback={null}>
+      <NativeComposerHost
+        rootRef={rootRef}
+        chatId={chatId}
+        text={text}
+        placeholder={placeholder}
+        bar={bar}
+        canSend={canSend}
+        canEdit={canEdit ?? canSend}
+        overLimit={overLimit}
+        charCounter={counterCopy}
+        hasPendingFiles={pending.batch.items.length > 0}
+        mentionListId={mentionListId}
+        input={input}
+        onFiles={addFiles}
+        emojiOpen={emojiOpen}
+        onToggleEmoji={() => setEmojiOpen((open) => !open)}
+        onCloseEmoji={() => setEmojiOpen(false)}
+        onSend={submit}
+        onSendSticker={sendSticker}
+        onCancelBar={() => controller.cancel()}
+        onJumpTo={(messageId) => void jumpInChat(chatId, messageId)}
+        controller={controller}
+        notices={notices}
+        onActiveChange={setNativeActive}
+      />
+    </Suspense>
+  ) : null
+
+  if (nativeActive) return nativeHost
 
   return (
-    <footer className="tg-compose" ref={rootRef} data-mode={bar.kind}>
-      <div className="tg-compose__field">
-        <ComposerBar
-          chatId={chatId}
-          bar={bar}
-          onCancel={() => controller.cancel()}
-          onJumpTo={(messageId) => void jumpInChat(chatId, messageId)}
-        />
-        {/* TG-408: the draft's link card, dismissible. */}
-        {bar.kind !== 'edit' && /https?:\/\//i.test(text) ? (
-          <Suspense fallback={null}>
-            <ComposerLinkPreview chatId={chatId} text={text} />
-          </Suspense>
-        ) : null}
-        {mentionOpen ? (
-          <MentionPopup
-            id={mentionListId}
-            candidates={input.mentionCandidates}
-            activeIndex={input.mentionIndex}
-            onPick={input.pickMention}
-            onHover={input.setMentionIndex}
+    <>
+      {nativeHost}
+      <footer className="tg-compose" ref={rootRef} data-mode={bar.kind}>
+        <div className="tg-compose__field">
+          <ComposerBar
+            chatId={chatId}
+            bar={bar}
+            onCancel={() => controller.cancel()}
+            onJumpTo={(id) => void jumpInChat(chatId, id)}
           />
-        ) : null}
-        {selecting && !mentionOpen ? (
-          <Suspense fallback={null}>
-            <FormatToolbar
-              onFormat={input.format}
-              linkTriggerSeq={linkSeq}
-              onReturnFocus={() => input.textareaRef.current?.focus()}
-            />
-          </Suspense>
-        ) : null}
-        {edit || mentionOpen || text.trim() === '' ? null : (
-          <Suspense fallback={null}>
-            <StickerSuggestions
-              draft={text}
-              disabled={!canSend}
-              onPick={(sticker) => {
-                sendSticker(sticker)
-                controller.input('')
+          <ComposerOverlays
+            chatId={chatId}
+            text={text}
+            barKind={bar.kind}
+            canSend={canSend}
+            mentionListId={mentionListId}
+            input={input}
+            linkSeq={linkSeq}
+            onSendSticker={sendSticker}
+            onClearDraft={() => controller.input('')}
+          />
+          <div className="tg-compose__row">
+            <IconButton
+              ref={emojiRef}
+              label={t('w.composer.fecd66')}
+              className="tg-compose__tool"
+              aria-expanded={emojiOpen}
+              onClick={() => setEmojiOpen((open) => !open)}
+            >
+              <SmileGlyph />
+            </IconButton>
+            <textarea
+              ref={input.textareaRef}
+              className="tg-compose__input"
+              value={text}
+              rows={1}
+              enterKeyHint={enterKeyHint}
+              placeholder={edit ? t('w.composer.4c92ed') : t('w.composer.ae4564')}
+              aria-label={t('w.composer.acbc5a')}
+              role={mentionOpen ? 'combobox' : undefined}
+              aria-expanded={mentionOpen ? true : undefined}
+              aria-controls={mentionOpen ? mentionListId : undefined}
+              aria-activedescendant={mentionOpen ? `${mentionListId}-opt-${input.mentionIndex}` : undefined}
+              onChange={(event) => {
+                input.onChange(event.target.value)
+                input.syncSelection()
               }}
-            />
-          </Suspense>
-        )}
-        <div className="tg-compose__row">
-          <IconButton
-            ref={emojiRef}
-            label={t('w.composer.fecd66')}
-            className="tg-compose__tool"
-            aria-expanded={emojiOpen}
-            onClick={() => setEmojiOpen((open) => !open)}
-          >
-            <SmileGlyph />
-          </IconButton>
-          <textarea
-            ref={input.textareaRef}
-            className="tg-compose__input"
-            value={text}
-            rows={1}
-            enterKeyHint={enterKeyHint}
-            placeholder={edit ? t('w.composer.4c92ed') : t('w.composer.ae4564')}
-            aria-label={t('w.composer.acbc5a')}
-            role={mentionOpen ? 'combobox' : undefined}
-            aria-expanded={mentionOpen ? true : undefined}
-            aria-controls={mentionOpen ? mentionListId : undefined}
-            aria-activedescendant={mentionOpen ? mentionOptionId(mentionListId, input.mentionIndex) : undefined}
-            onChange={(event) => {
-              input.onChange(event.target.value)
-              input.syncSelection()
-            }}
-            onCompositionStart={input.onCompositionStart}
-            onCompositionEnd={input.onCompositionEnd}
-            onSelect={input.syncSelection}
-            onBlur={(event) => {
-              cancelTyping()
-              const next = event.relatedTarget
-              if (!(next instanceof HTMLElement && next.closest('.tg-compose__format'))) {
-                input.clearSelection()
+              onCompositionStart={input.onCompositionStart}
+              onCompositionEnd={input.onCompositionEnd}
+              onSelect={input.syncSelection}
+              onBlur={(event) => {
+                cancelTyping()
+                const next = event.relatedTarget
+                if (!(next instanceof HTMLElement && next.closest('.tg-compose__format'))) {
+                  input.clearSelection()
+                }
+              }}
+              onKeyDown={input.onKeyDown}
+              onPaste={(event) =>
+                handleComposerPaste(event, {
+                  editing: bar.kind === 'edit',
+                  textarea: input.textareaRef.current,
+                  onFiles: addFiles,
+                  onWrapLink: (url) => input.format('link', url),
+                })
               }
-            }}
-            onKeyDown={input.onKeyDown}
-            onPaste={onPaste}
-          />
-          {showCounter ? (
-            <span className="tg-compose__counter" data-over={overLimit || undefined} aria-live="polite">
-              {overLimit
-                ? t('w.ux.charsOver', charCount - MAX_MESSAGE_CHARS)
-                : t('w.ux.charsLeft', MAX_MESSAGE_CHARS - charCount)}
-            </span>
-          ) : null}
-          {calc?.ok ? (
-            <span className="tg-compose__calc" aria-live="polite">
-              = {calc.value}
-              <kbd>Alt+Enter</kbd>
-            </span>
-          ) : null}
-          <Suspense fallback={null}>
-            <ScheduledEntry chatId={chatId} />
-          </Suspense>
-          {bar.kind !== 'edit' ? <AttachMenu chatId={chatId} onFiles={addFiles} /> : null}
+            />
+            {showCounter ? (
+              <span className="tg-compose__counter" data-over={overLimit || undefined} aria-live="polite">
+                {counterCopy}
+              </span>
+            ) : null}
+            {calc?.ok ? (
+              <span className="tg-compose__calc" aria-live="polite">
+                = {calc.value}
+                <kbd>Alt+Enter</kbd>
+              </span>
+            ) : null}
+            <Suspense fallback={null}>
+              <ScheduledEntry chatId={chatId} />
+            </Suspense>
+            {bar.kind !== 'edit' ? <AttachMenu chatId={chatId} onFiles={addFiles} /> : null}
+          </div>
+          {notices.map((msg, idx) => (
+            <p key={idx} className="tg-compose__notice" role="alert">
+              {msg}
+            </p>
+          ))}
         </div>
-        {forwardNotice ? (
-          <p className="tg-compose__notice" role="alert">
-            {forwardNotice}
-          </p>
-        ) : null}
-        {input.calcError ? (
-          <p className="tg-compose__notice" role="alert">
-            {input.calcError}
-          </p>
-        ) : null}
-        {pending.rejected.length > 0 && pending.batch.items.length === 0 ? (
-          <p className="tg-compose__notice" role="alert">
-            {joinClauses(pending.rejected.map((file) => labelled(file.name, file.reason)))}
-          </p>
-        ) : null}
-      </div>
-      <ComposerRightSlot
-        chatId={chatId}
-        barKind={bar.kind}
-        replyTo={replyTo}
-        showSend={showSend}
-        canSend={canSend}
-        effectiveCanSubmit={effectiveCanSubmit}
-        overLimit={overLimit}
-        controller={controller}
-        sendFrame={sendFrame}
-        onSubmit={submit}
-        emojiOpen={emojiOpen}
-        emojiRef={emojiRef}
-        onCloseEmoji={() => setEmojiOpen(false)}
-        onPickEmoji={input.insert}
-        onPickCustomEmoji={input.insertCustom}
-        onSendSticker={sendSticker}
-      />
-      <DropZone anchorRef={rootRef} disabled={bar.kind === 'edit'} onFiles={addFiles} />
-      {pending.batch.items.length > 0 ? (
+        <ComposerRightSlot
+          chatId={chatId}
+          barKind={bar.kind}
+          replyTo={replyTo}
+          showSend={showSend}
+          canSend={canSend}
+          effectiveCanSubmit={effectiveCanSubmit}
+          overLimit={overLimit}
+          controller={controller}
+          sendFrame={sendFrame}
+          onSubmit={submit}
+          emojiOpen={emojiOpen}
+          emojiRef={emojiRef}
+          onCloseEmoji={() => setEmojiOpen(false)}
+          onPickEmoji={input.insert}
+          onPickCustomEmoji={input.insertCustom}
+          onSendSticker={sendSticker}
+        />
         <Suspense fallback={null}>
-          <PendingDialog
-            pending={pending}
-            onCancel={() =>
-              pending.clear((leftover) => {
-                if (!composerStore.getState().drafts[chatId]?.text) controller.input(leftover)
-              })
-            }
-          />
+          <DropZone anchorRef={rootRef} disabled={bar.kind === 'edit'} onFiles={addFiles} />
         </Suspense>
-      ) : null}
-    </footer>
+        <ComposerPendingDialog chatId={chatId} pending={pending} controller={controller} />
+      </footer>
+    </>
   )
 }

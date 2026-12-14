@@ -3,19 +3,20 @@ import UIKit
 import WebKit
 
 /// Production bridge controller for Echo Chat on iOS:
-/// - Registers `EchoNativePlugin`
+/// - Registers `EchoNativePlugin` and keeps a weak reference to `EchoRootViewController`
 /// - Enables inline media playback & non-gesture continuation for voice/video notes
-/// - Disables outer WKWebView scroll bounce so inner message list scrolling feels native
-/// - Applies a native blur curtain in the app switcher when privacy screen is enabled
+/// - Disables outer WKWebView scroll bounce and clamps WebKit's unwanted keyboard scroll offset
 final class EchoViewController: CAPBridgeViewController {
     var privacyScreenEnabled = false
-    private var privacyBlurView: UIVisualEffectView?
+    weak var rootHost: EchoRootViewController?
+    private(set) var nativePlugin: EchoNativePlugin?
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
-        bridge?.registerPluginInstance(EchoNativePlugin())
+        let plugin = EchoNativePlugin()
+        nativePlugin = plugin
+        bridge?.registerPluginInstance(plugin)
         configureWebViewSurface()
-        observePrivacyLifecycle()
     }
 
     override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
@@ -26,44 +27,27 @@ final class EchoViewController: CAPBridgeViewController {
         return config
     }
 
+    func resetWebScrollOffsetIfNeeded() {
+        guard let scrollView = webView?.scrollView else { return }
+        if scrollView.contentOffset != .zero {
+            scrollView.setContentOffset(.zero, animated: false)
+        }
+    }
+
     private func configureWebViewSurface() {
         guard let scrollView = webView?.scrollView else { return }
         scrollView.bounces = false
         scrollView.alwaysBounceVertical = false
         scrollView.alwaysBounceHorizontal = false
         scrollView.contentInsetAdjustmentBehavior = .never
+        scrollView.delegate = self
     }
+}
 
-    private func observePrivacyLifecycle() {
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleWillResignActive),
-            name: UIApplication.willResignActiveNotification,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleDidBecomeActive),
-            name: UIApplication.didBecomeActiveNotification,
-            object: nil
-        )
-    }
-
-    @objc private func handleWillResignActive() {
-        guard privacyScreenEnabled, privacyBlurView == nil else { return }
-        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
-        blur.frame = view.bounds
-        blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(blur)
-        privacyBlurView = blur
-    }
-
-    @objc private func handleDidBecomeActive() {
-        privacyBlurView?.removeFromSuperview()
-        privacyBlurView = nil
-    }
-
-    deinit {
-        NotificationCenter.default.removeObserver(self)
+extension EchoViewController: UIScrollViewDelegate {
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if scrollView.contentOffset != .zero {
+            scrollView.contentOffset = .zero
+        }
     }
 }

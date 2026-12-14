@@ -1,10 +1,10 @@
 import SwiftUI
-import Capacitor
+import UIKit
 
 public struct CapacitorView: UIViewControllerRepresentable {
-    public func makeUIViewController(context: Context) -> CAPBridgeViewController {
-        EchoViewController()
+    public func makeUIViewController(context: Context) -> UIViewController {
+        EchoRootViewController()
     }
 
-    public func updateUIViewController(_ vc: CAPBridgeViewController, context: Context) {}
+    public func updateUIViewController(_ vc: UIViewController, context: Context) {}
 }

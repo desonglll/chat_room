@@ -27,7 +27,7 @@ function quote(content: string, attachmentName: string | null | undefined): stri
   return attachmentName ? `📎 ${attachmentName}` : t('w.composer.dc6de3')
 }
 
-function useBarCopy(chatId: string, bar: ComposerBarState): { title: string; body: string } {
+export function useComposerBarCopy(chatId: string, bar: ComposerBarState): { title: string; body: string } {
   const lookupChat = bar.kind === 'forward' ? bar.fromChatId : chatId
   const firstId = bar.kind === 'forward' ? (bar.messageIds[0] ?? '') : bar.kind === 'none' ? '' : bar.messageId
   // Subscribe to the one message so an incoming edit/recall updates the quote.
@@ -67,7 +67,7 @@ function useBarCopy(chatId: string, bar: ComposerBarState): { title: string; bod
 const GLYPHS = { reply: ReplyBarGlyph, edit: EditBarGlyph, forward: ForwardBarGlyph } as const
 
 export function ComposerBar({ chatId, bar, onCancel, onJumpTo }: ComposerBarProps) {
-  const copy = useBarCopy(chatId, bar)
+  const copy = useComposerBarCopy(chatId, bar)
   if (bar.kind === 'none') return null
   const Glyph = GLYPHS[bar.kind]
   const jumpTarget = bar.kind === 'reply' || bar.kind === 'edit' ? bar.messageId : ''

@@ -57,3 +57,26 @@ export function extractPastedFiles(data: DataTransfer | null | undefined): File[
   if (plainText && onlyImages) return []
   return files
 }
+
+export function handleComposerPaste(
+  event: { clipboardData: DataTransfer; preventDefault(): void },
+  opts: {
+    editing: boolean
+    textarea: HTMLTextAreaElement | null
+    onFiles(files: File[], asFiles: boolean): void
+    onWrapLink(url: string): void
+  },
+): void {
+  const files = opts.editing ? [] : extractPastedFiles(event.clipboardData)
+  if (files.length > 0) {
+    event.preventDefault()
+    opts.onFiles(files, false)
+    return
+  }
+  const el = opts.textarea
+  const pasted = event.clipboardData.getData('text/plain')
+  if (el && el.selectionStart !== el.selectionEnd && isSingleHttpUrl(pasted)) {
+    event.preventDefault()
+    opts.onWrapLink(pasted.trim())
+  }
+}
