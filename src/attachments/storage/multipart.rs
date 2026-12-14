@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::direct::DirectUploadTarget;
 use super::keys::temp_upload_key;
-use super::oss_v4::{extract_xml_tag, OssV4Signer};
+use super::oss_v4::{encode_path, extract_xml_tag, OssV4Signer};
 use super::{object_key, AttachmentStore};
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
@@ -159,5 +159,40 @@ impl AttachmentStore {
         }
         let _ = req.send().await;
         Ok(())
+    }
+
+    /// Rewrites an existing OSS object's `Content-Type` to `application/octet-stream` in-place
+    /// so previously uploaded `.apk` blobs stored as `application/vnd.android.package-archive`
+    /// can be read back without triggering Aliyun OSS `ApkDownloadForbidden`.
+    pub(super) async fn repair_oss_apk_content_type(&self, storage_key: &str) -> Result<bool> {
+        let Some(signer) = &self.oss_signer else {
+            return Ok(false);
+        };
+        let oss_key = object_key(storage_key);
+        let full_path = signer.full_object_path(&oss_key);
+        let mut extra = signer.upload_headers("application/octet-stream");
+        extra.insert(
+            "x-oss-copy-source".into(),
+            format!("/{}/{}", signer.bucket(), encode_path(&full_path)),
+        );
+        extra.insert("x-oss-metadata-directive".into(), "REPLACE".into());
+        let (url, headers) =
+            signer.sign_server_request("PUT", &oss_key, BTreeMap::new(), extra)?;
+        let mut req = self.http_client.put(&url);
+        for (k, v) in &headers {
+            if k != "host" {
+                req = req.header(k.as_str(), v.as_str());
+            }
+        }
+        let resp = req
+            .send()
+            .await
+            .context("repair OSS APK object content-type")?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            bail!("OSS CopyObject metadata repair failed with {status}: {body}");
+        }
+        Ok(true)
     }
 }

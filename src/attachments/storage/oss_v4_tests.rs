@@ -122,3 +122,49 @@ fn multipart_init_uses_unsigned_payload_and_requested_encryption() {
     assert_eq!(headers["x-oss-content-sha256"], "UNSIGNED-PAYLOAD");
     assert_eq!(headers["x-oss-server-side-encryption"], "AES256");
 }
+
+#[test]
+fn apk_and_ipa_packages_avoid_oss_default_domain_restrictions() {
+    assert!(is_oss_restricted_package("release-v1.APK", "application/octet-stream"));
+    assert!(is_oss_restricted_package("app.ipa", "application/octet-stream"));
+    assert!(is_oss_restricted_package(
+        "blob",
+        "application/vnd.android.package-archive"
+    ));
+    assert!(!is_oss_restricted_package("report.pdf", "application/pdf"));
+    assert!(!is_oss_restricted_package("photo.png", "image/png"));
+
+    let default_signer = OssV4Signer::from_config(&OssConfig {
+        endpoint: "https://oss-cn-shanghai.aliyuncs.com".into(),
+        presign_endpoint: "https://oss-cn-shanghai.aliyuncs.com".into(),
+        bucket: "echo-chat-media-prod-sh".into(),
+        ..OssConfig::default()
+    })
+    .unwrap();
+    assert!(default_signer.uses_default_presign_endpoint());
+    assert_eq!(
+        default_signer
+            .upload_headers("application/vnd.android.package-archive")
+            .get("content-type")
+            .map(String::as_str),
+        Some("application/octet-stream")
+    );
+
+    let cname_signer = OssV4Signer::from_config(&OssConfig {
+        region: "cn-shanghai".into(),
+        endpoint: "https://media.example.com".into(),
+        presign_endpoint: "https://media.example.com".into(),
+        presign_addressing_style: "cname".into(),
+        bucket: "echo-chat-media-prod-sh".into(),
+        ..OssConfig::default()
+    })
+    .unwrap();
+    assert!(!cname_signer.uses_default_presign_endpoint());
+    assert_eq!(
+        cname_signer
+            .upload_headers("application/vnd.android.package-archive")
+            .get("content-type")
+            .map(String::as_str),
+        Some("application/vnd.android.package-archive")
+    );
+}

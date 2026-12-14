@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::keys::{blob_key, temp_upload_key};
 use super::multipart::{CompletedUploadPart, MultipartDirectTarget};
-use super::oss_v4::content_disposition_header;
+use super::oss_v4::{content_disposition_header, is_oss_restricted_package};
 use super::{object_key, AttachmentStore};
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
@@ -49,6 +49,11 @@ impl AttachmentStore {
         let (Some(expiry), Some(signer)) = (self.direct_download_expiry, &self.oss_signer) else {
             return Ok(None);
         };
+        if signer.uses_default_presign_endpoint()
+            && is_oss_restricted_package(file_name, content_type)
+        {
+            return Ok(None);
+        }
         let disposition = content_disposition_header(inline, file_name);
         let cache_control = format!("private, max-age={}", expiry.as_secs());
         let signed = signer.presign_get(

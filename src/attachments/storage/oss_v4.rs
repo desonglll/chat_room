@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use reqwest::Url;
 use sha2::{Digest, Sha256};
 
 use crate::config::OssConfig;
@@ -16,10 +15,12 @@ mod crypto;
 #[cfg(test)]
 use crypto::hmac_sha256;
 use crypto::{
-    canonical_headers_for_header_auth, canonical_query_string, derive_v4_signature, encode_path,
-    is_default_oss_endpoint,
+    canonical_headers_for_header_auth, canonical_query_string, derive_v4_signature,
+    endpoint_parts, is_default_oss_endpoint, safe_oss_upload_mime,
 };
-pub use crypto::{content_disposition_header, extract_xml_tag};
+pub use crypto::{
+    content_disposition_header, encode_path, extract_xml_tag, is_oss_restricted_package,
+};
 
 const OSS4_ALGORITHM: &str = "OSS4-HMAC-SHA256";
 const UNSIGNED_PAYLOAD: &str = "UNSIGNED-PAYLOAD";
@@ -101,8 +102,19 @@ impl OssV4Signer {
         )
     }
 
+    pub fn bucket(&self) -> &str {
+        &self.bucket
+    }
+
+    pub fn uses_default_presign_endpoint(&self) -> bool {
+        is_default_oss_endpoint(&self.presign_endpoint)
+    }
+
     pub(super) fn upload_headers(&self, mime_type: &str) -> BTreeMap<String, String> {
-        let mut headers = BTreeMap::from([("content-type".into(), mime_type.to_owned())]);
+        let default_ep = is_default_oss_endpoint(&self.internal_endpoint)
+            || is_default_oss_endpoint(&self.presign_endpoint);
+        let oss_mime = safe_oss_upload_mime(mime_type, default_ep);
+        let mut headers = BTreeMap::from([("content-type".into(), oss_mime.to_owned())]);
         if !self.server_side_encryption.is_empty() {
             headers.insert(
                 "x-oss-server-side-encryption".into(),
@@ -178,7 +190,7 @@ impl OssV4Signer {
         let now = Utc::now();
         let object_path = self.full_object_path(relative_key);
         let (base_url, host, path_prefix) =
-            self.endpoint_parts(&self.internal_endpoint, "virtual")?;
+            endpoint_parts(&self.bucket, &self.internal_endpoint, "virtual")?;
         let request_path = format!("{path_prefix}/{}", encode_path(&object_path));
         let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
         let date_stamp = now.format("%Y%m%d").to_string();
@@ -236,8 +248,11 @@ impl OssV4Signer {
     ) -> Result<PresignedRequest> {
         let expires_secs = expiry.as_secs().clamp(1, 604_800);
         let object_path = self.full_object_path(relative_key);
-        let (base_url, host, path_prefix) =
-            self.endpoint_parts(&self.presign_endpoint, &self.presign_addressing_style)?;
+        let (base_url, host, path_prefix) = endpoint_parts(
+            &self.bucket,
+            &self.presign_endpoint,
+            &self.presign_addressing_style,
+        )?;
         let request_path = format!("{path_prefix}/{}", encode_path(&object_path));
 
         let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
@@ -306,39 +321,6 @@ impl OssV4Signer {
             headers: client_headers,
             expires_at,
         })
-    }
-
-    fn endpoint_parts(&self, raw_endpoint: &str, style: &str) -> Result<(String, String, String)> {
-        let parsed = Url::parse(raw_endpoint).context("parse OSS endpoint URL")?;
-        let scheme = parsed.scheme();
-        let raw_host = parsed.host_str().context("OSS endpoint missing host")?;
-        let port = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
-        match style {
-            "path" => {
-                let host = format!("{raw_host}{port}");
-                Ok((
-                    format!("{scheme}://{host}"),
-                    host,
-                    format!("/{}", self.bucket),
-                ))
-            }
-            "cname" => {
-                let host = format!("{raw_host}{port}");
-                Ok((format!("{scheme}://{host}"), host, String::new()))
-            }
-            _ => {
-                let virtual_host = if raw_host.starts_with(&format!("{}.", self.bucket)) {
-                    format!("{raw_host}{port}")
-                } else {
-                    format!("{}.{raw_host}{port}", self.bucket)
-                };
-                Ok((
-                    format!("{scheme}://{virtual_host}"),
-                    virtual_host,
-                    String::new(),
-                ))
-            }
-        }
     }
 }
 

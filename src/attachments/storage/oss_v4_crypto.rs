@@ -64,7 +64,7 @@ pub(super) fn canonical_query_string(query: &BTreeMap<String, Option<String>>) -
         .join("&")
 }
 
-pub(super) fn encode_path(path: &str) -> String {
+pub fn encode_path(path: &str) -> String {
     path.split('/')
         .map(percent_encode_rfc3986)
         .collect::<Vec<_>>()
@@ -156,4 +156,58 @@ pub(super) fn is_default_oss_endpoint(endpoint: &str) -> bool {
             })
         })
         .unwrap_or(false)
+}
+
+/// Aliyun OSS blocks public-network downloads of mobile installer packages (`.apk`, `.ipa`,
+/// `application/vnd.android.package-archive`) via default `*.aliyuncs.com` endpoints
+/// (`ApkDownloadForbidden`, EC 0048-00000202). Custom CNAME domains are unaffected.
+pub fn is_oss_restricted_package(file_name: &str, mime_type: &str) -> bool {
+    if mime_type
+        .trim()
+        .eq_ignore_ascii_case("application/vnd.android.package-archive")
+    {
+        return true;
+    }
+    let lower = file_name.trim().to_ascii_lowercase();
+    [".apk", ".aab", ".xapk", ".apks", ".ipa"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+pub(super) fn safe_oss_upload_mime(mime_type: &str, uses_default_endpoint: bool) -> &str {
+    if uses_default_endpoint && is_oss_restricted_package("", mime_type) {
+        "application/octet-stream"
+    } else {
+        mime_type
+    }
+}
+
+pub(super) fn endpoint_parts(
+    bucket: &str,
+    raw_endpoint: &str,
+    style: &str,
+) -> anyhow::Result<(String, String, String)> {
+    use anyhow::Context;
+    let parsed = reqwest::Url::parse(raw_endpoint).context("parse OSS endpoint URL")?;
+    let scheme = parsed.scheme();
+    let raw_host = parsed.host_str().context("OSS endpoint missing host")?;
+    let port = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
+    match style {
+        "path" => {
+            let host = format!("{raw_host}{port}");
+            Ok((format!("{scheme}://{host}"), host, format!("/{bucket}")))
+        }
+        "cname" => {
+            let host = format!("{raw_host}{port}");
+            Ok((format!("{scheme}://{host}"), host, String::new()))
+        }
+        _ => {
+            let virtual_host = if raw_host.starts_with(&format!("{bucket}.")) {
+                format!("{raw_host}{port}")
+            } else {
+                format!("{bucket}.{raw_host}{port}")
+            };
+            Ok((format!("{scheme}://{virtual_host}"), virtual_host, String::new()))
+        }
+    }
 }

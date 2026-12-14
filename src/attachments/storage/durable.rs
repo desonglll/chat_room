@@ -132,7 +132,20 @@ impl AttachmentStore {
                     );
                     return self.open_local_range(key, start, length).await;
                 }
-                Ok(Err(error)) => return Err(error),
+                Ok(Err(error)) => {
+                    let msg = format!("{error:#}");
+                    if msg.contains("ApkDownloadForbidden") || msg.contains("0048-00000202") {
+                        if let Ok(true) = self.repair_oss_apk_content_type(key).await {
+                            return tokio::time::timeout(
+                                self.oss_operation_timeout,
+                                open_oss_range(operator, key, start, length),
+                            )
+                            .await
+                            .map_err(|_| anyhow::anyhow!("open OSS attachment timed out"))?;
+                        }
+                    }
+                    return Err(error);
+                }
                 Err(_) => return Err(anyhow::anyhow!("open OSS attachment timed out")),
             }
         }
