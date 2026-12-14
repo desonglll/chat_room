@@ -267,9 +267,10 @@ struct NativeChatComposer: View {
             TextField("消息", text: $viewModel.draftText, axis: .vertical)
                 .font(.system(size: 16.5))
                 .lineLimit(1...6)
+                .fixedSize(horizontal: false, vertical: true)
                 .focused(isInputFocused)
                 .padding(.leading, 13)
-                .padding(.vertical, 8)
+                .padding(.vertical, 7)
                 .onChange(of: viewModel.draftText) { _, _ in
                     viewModel.notifyTypingIfNeeded()
                 }

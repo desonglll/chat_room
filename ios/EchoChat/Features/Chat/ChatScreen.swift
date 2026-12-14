@@ -28,13 +28,26 @@ struct ChatScreen: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        ZStack {
             ChatCanvasBackground(accentColor: appState.accent.color)
 
             if viewModel.isLocked {
                 lockedOverlay
             } else {
-                chatTimeline
+                VStack(spacing: 0) {
+                    if viewModel.isSearchPresented {
+                        searchBarOverlay
+                    }
+                    if let pin = viewModel.currentPin {
+                        pinnedBanner(pin)
+                    }
+                    chatTimeline
+                    NativeChatComposer(
+                        viewModel: viewModel,
+                        accentColor: appState.accent.color,
+                        isInputFocused: $isComposerFocused
+                    )
+                }
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -106,27 +119,6 @@ struct ChatScreen: View {
                 }
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                if viewModel.isSearchPresented && !viewModel.isLocked {
-                    searchBarOverlay
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-                if let pin = viewModel.currentPin, !viewModel.isLocked {
-                    pinnedBanner(pin)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !viewModel.isLocked {
-                NativeChatComposer(
-                    viewModel: viewModel,
-                    accentColor: appState.accent.color,
-                    isInputFocused: $isComposerFocused
-                )
-            }
-        }
         .task {
             await viewModel.start()
         }
@@ -181,21 +173,25 @@ struct ChatScreen: View {
             ZStack(alignment: .bottomTrailing) {
                 ScrollView {
                     LazyVStack(spacing: 3) {
-                        if viewModel.hasMoreHistory && !viewModel.messages.isEmpty {
-                            HStack {
+                        if viewModel.hasMoreHistory && viewModel.hasCompletedInitialLoad && !viewModel.messages.isEmpty {
+                            HStack(spacing: 8) {
                                 if viewModel.isLoadingOlder {
                                     ProgressView()
                                         .controlSize(.small)
+                                    Text("正在加载更早的消息…")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
                                 } else {
-                                    Text("向上滚动加载更多历史")
+                                    Text("继续上滑加载更早消息")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
+                            .id("load-older-\(viewModel.messages.first?.id ?? "none")")
                             .onAppear {
-                                Task { await viewModel.loadOlderHistory() }
+                                Task { await loadOlderPreservingScroll(proxy: proxy) }
                             }
                         }
 
@@ -207,7 +203,7 @@ struct ChatScreen: View {
                                     .foregroundStyle(.secondary)
                             }
                             .padding(.top, 90)
-                        } else if viewModel.messages.isEmpty {
+                        } else if viewModel.messages.isEmpty && viewModel.hasCompletedInitialLoad {
                             ContentUnavailableView(
                                 "还没有消息",
                                 systemImage: "bubble.left.and.bubble.right",
@@ -274,6 +270,11 @@ struct ChatScreen: View {
                                 )
                                 .id(msg.id)
                                 .padding(.top, samePrevSender ? 1 : 6)
+                                .onAppear {
+                                    if index <= 4 && viewModel.hasCompletedInitialLoad && viewModel.hasMoreHistory && !viewModel.isLoadingOlder {
+                                        Task { await loadOlderPreservingScroll(proxy: proxy) }
+                                    }
+                                }
                             }
                         }
 
@@ -288,24 +289,39 @@ struct ChatScreen: View {
                         }
 
                         Color.clear
-                            .frame(height: 10)
+                            .frame(height: 6)
                             .id("bottom-anchor")
                             .onAppear {
                                 viewModel.isScrolledUp = false
                                 viewModel.unreadWhileScrolledUp = 0
                             }
                             .onDisappear {
-                                viewModel.isScrolledUp = true
+                                if viewModel.hasCompletedInitialLoad {
+                                    viewModel.isScrolledUp = true
+                                }
                             }
                     }
-                    .padding(.top, 8)
+                    .padding(.top, 6)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .defaultScrollAnchor(.bottom)
+                .refreshable {
+                    await loadOlderPreservingScroll(proxy: proxy)
+                }
+                .onAppear {
+                    if !viewModel.messages.isEmpty {
+                        snapToBottomWithoutAnimation(proxy: proxy)
+                    }
+                }
+                .onChange(of: viewModel.hasCompletedInitialLoad) { _, completed in
+                    if completed && !viewModel.isScrolledUp && !viewModel.messages.isEmpty {
+                        snapToBottomWithoutAnimation(proxy: proxy)
+                    }
+                }
                 .onChange(of: viewModel.messages.last?.id) { _, lastId in
-                    guard lastId != nil else { return }
+                    guard lastId != nil, viewModel.hasCompletedInitialLoad else { return }
                     if !viewModel.isScrolledUp || viewModel.messages.last?.senderId == appState.currentUser?.id {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.9)) {
                             proxy.scrollTo("bottom-anchor", anchor: .bottom)
                         }
                     }
@@ -538,6 +554,23 @@ struct ChatScreen: View {
                 .background(.bar)
             }
             Divider().opacity(0.5)
+        }
+    }
+
+    private func snapToBottomWithoutAnimation(proxy: ScrollViewProxy) {
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            proxy.scrollTo("bottom-anchor", anchor: .bottom)
+        }
+    }
+
+    private func loadOlderPreservingScroll(proxy: ScrollViewProxy) async {
+        guard let anchorId = await viewModel.loadOlderHistory() else { return }
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            proxy.scrollTo(anchorId, anchor: .top)
         }
     }
 

@@ -20,6 +20,7 @@ final class ChatViewModel {
 
     var connectionState: SocketConnectionState = .idle
     var isLoadingInitial = true
+    var hasCompletedInitialLoad = false
     var isLoadingOlder = false
     var hasMoreHistory = true
     var typingUsers: [String: String] = [:] // userId -> username
@@ -50,11 +51,20 @@ final class ChatViewModel {
     private var typingTimers: [String: Task<Void, Never>] = [:]
     private var lastTypingSentAt: Date = .distantPast
     private var isStarted = false
+    private var isReplayingHistory = false
+    private var replayBuffer: [ChatMessage] = []
 
     init(roomId: String, appState: AppState = .shared) {
         self.roomId = roomId
         self.appState = appState
         self.draftText = appState.draftsByRoomId[roomId] ?? ""
+        if let cached = appState.cachedMessagesByRoomId[roomId], !cached.isEmpty {
+            self.messages = cached
+            self.isLoadingInitial = false
+        }
+        if let cachedPins = appState.cachedPinsByRoomId[roomId] {
+            self.pins = cachedPins
+        }
         self.socket.onStateChange = { [weak self] state in
             self?.connectionState = state
         }
@@ -188,39 +198,75 @@ final class ChatViewModel {
 
     func loadInitialHistory() async {
         isLoadingInitial = messages.isEmpty
-        defer { isLoadingInitial = false }
+        defer {
+            isLoadingInitial = false
+            hasCompletedInitialLoad = true
+        }
         do {
             let loaded = try await appState.api.listMessages(token: appState.token, chatId: roomId, limit: 50)
-            mergeMessages(loaded)
-            hasMoreHistory = loaded.count >= 50
+            var tx = Transaction()
+            tx.disablesAnimations = true
+            withTransaction(tx) {
+                mergeMessages(loaded)
+                hasMoreHistory = loaded.count >= 50
+            }
+            persistRoomCache()
             sendReadReceiptForLatest()
         } catch {
-            // Keep WS-loaded messages if any.
+            // Keep cached / WS-loaded messages if any.
         }
     }
 
-    func loadOlderHistory() async {
-        guard !isLoadingOlder, hasMoreHistory, let oldest = messages.first else { return }
+    /// Loads older history strictly before the oldest persisted message.
+    /// Returns the previous oldest message id if new older messages were prepended so the caller can preserve scroll anchor.
+    @discardableResult
+    func loadOlderHistory() async -> String? {
+        guard hasCompletedInitialLoad,
+              !isLoadingOlder,
+              hasMoreHistory,
+              let oldest = messages.first(where: { $0.deliveryState != .sending && $0.deliveryState != .failed }) else {
+            return nil
+        }
         isLoadingOlder = true
         defer { isLoadingOlder = false }
+        let anchorId = oldest.id
+        let countBefore = messages.count
         do {
             let older = try await appState.api.listMessages(token: appState.token, chatId: roomId, before: oldest.id, limit: 50)
             if older.isEmpty {
                 hasMoreHistory = false
-            } else {
-                mergeMessages(older)
-                hasMoreHistory = older.count >= 50
+                return nil
             }
+            var tx = Transaction()
+            tx.disablesAnimations = true
+            withTransaction(tx) {
+                mergeMessages(older)
+            }
+            let added = messages.count - countBefore
+            hasMoreHistory = older.count >= 50 && added > 0
+            persistRoomCache()
+            return added > 0 ? anchorId : nil
         } catch {
             appState.showToast("加载历史消息失败", icon: "exclamationmark.triangle.fill", tint: .orange)
+            return nil
         }
     }
 
     func refreshPins() async {
         if let loaded = try? await appState.api.listPins(token: appState.token, chatId: roomId) {
-            pins = loaded
-            if activePinIndex >= pins.count { activePinIndex = 0 }
+            var tx = Transaction()
+            tx.disablesAnimations = !hasCompletedInitialLoad
+            withTransaction(tx) {
+                pins = loaded
+                if activePinIndex >= pins.count { activePinIndex = 0 }
+            }
+            appState.cachedPinsByRoomId[roomId] = loaded
         }
+    }
+
+    private func persistRoomCache() {
+        let persisted = messages.filter { $0.deliveryState != .sending && $0.deliveryState != .failed }
+        appState.cachedMessagesByRoomId[roomId] = Array(persisted.suffix(50))
     }
 
     func cyclePinAndReturnTargetId() -> String? {
@@ -641,20 +687,40 @@ final class ChatViewModel {
             self.participants = participants
             for r in receipts { readReceipts[r.userId] = r.messageId }
             for s in statuses { appState.userStatuses[s.userId] = s.status }
+            isReplayingHistory = true
+            replayBuffer.removeAll(keepingCapacity: true)
             sendReadReceiptForLatest()
 
         case let .authFail(reason):
+            isReplayingHistory = false
+            replayBuffer.removeAll()
             if reason.contains("锁") || reason.lowercased().contains("lock") {
                 Task { await refreshLockStatus() }
             }
 
         case .historyComplete:
+            isReplayingHistory = false
+            if !replayBuffer.isEmpty {
+                let batch = replayBuffer
+                replayBuffer.removeAll()
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    mergeMessages(batch)
+                }
+                persistRoomCache()
+            }
             sendReadReceiptForLatest()
 
         case let .broadcast(b):
             let msg = b.toMessage(roomId: roomId)
+            if isReplayingHistory {
+                replayBuffer.append(msg)
+                return
+            }
             let isNew = !messages.contains(where: { $0.id == msg.id })
             upsertMessage(msg)
+            persistRoomCache()
             appState.applyLatestLocalMessage(msg, in: roomId)
             if msg.senderId != appState.currentUser?.id {
                 if isNew && isScrolledUp {

@@ -37,7 +37,27 @@ struct MessageBubbleView: View {
         !message.isRecalled
             && message.attachment?.isImage == true
             && message.content.isEmpty
-            && message.linkPreview == nil
+            && (message.linkPreview == nil || message.linkPreview?.title.isEmpty == true)
+    }
+
+    private var usesInlineMeta: Bool {
+        !isCaptionlessPhoto
+            && !message.content.isEmpty
+            && (message.linkPreview == nil || message.linkPreview?.title.isEmpty == true)
+    }
+
+    private var inlineMetaAttributedText: AttributedString {
+        var result = RichMessageText.attributed(message.content, accentColor: accentColor)
+        var spacerText = " \u{00A0}"
+        if isPinned { spacerText += "★\u{00A0}" }
+        if message.editedAt != nil { spacerText += "已编辑\u{00A0}" }
+        spacerText += DateFormatting.messageTime(message.createdAt)
+        if isOutgoing { spacerText += "\u{00A0}✓✓" }
+        var suffix = AttributedString(spacerText)
+        suffix.font = .system(size: 11)
+        suffix.foregroundColor = .clear
+        result.append(suffix)
+        return result
     }
 
     var body: some View {
@@ -178,82 +198,91 @@ struct MessageBubbleView: View {
             .padding(.vertical, 9)
         } else {
             let hasPhoto = message.attachment?.isImage == true
-            VStack(alignment: .trailing, spacing: 2) {
-                VStack(alignment: .leading, spacing: 5) {
-                    if !isOutgoing && isGroup && showSenderHeader {
-                        Text(message.sender)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(EchoColors.senderColor(for: message.senderId ?? message.sender))
-                            .padding(.horizontal, 12)
-                            .padding(.top, 8)
-                    }
-
-                    if let fwd = message.forwardedFrom {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrowshape.turn.up.right.fill")
-                                .font(.caption2)
-                            Text("转发自 \(fwd.sender)")
-                                .font(.caption.weight(.medium))
+            ConstrainedWidthLayout(maxWidth: hasPhoto ? 260 : 284) {
+                VStack(alignment: .trailing, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        if !isOutgoing && isGroup && showSenderHeader {
+                            Text(message.sender)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(EchoColors.senderColor(for: message.senderId ?? message.sender))
+                                .padding(.horizontal, 12)
+                                .padding(.top, 8)
                         }
-                        .foregroundStyle(isOutgoing ? EchoColors.outgoingMeta : accentColor)
-                        .padding(.horizontal, 12)
-                        .padding(.top, (!isOutgoing && isGroup && showSenderHeader) ? 0 : 8)
-                    }
 
-                    if let reply = message.replyTo {
-                        replyPreviewBlock(reply)
-                            .padding(.horizontal, 10)
-                            .padding(.top, hasTopHeader ? 2 : 8)
-                    }
+                        if let fwd = message.forwardedFrom {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrowshape.turn.up.right.fill")
+                                    .font(.caption2)
+                                Text("转发自 \(fwd.sender)")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .foregroundStyle(isOutgoing ? EchoColors.outgoingMeta : accentColor)
+                            .padding(.horizontal, 12)
+                            .padding(.top, (!isOutgoing && isGroup && showSenderHeader) ? 0 : 8)
+                        }
 
-                    if let voice = message.voice, let att = message.attachment {
-                        VoiceBubbleContent(
-                            messageId: message.id,
-                            voice: voice,
-                            attachment: att,
-                            isOutgoing: isOutgoing,
-                            accentColor: accentColor,
-                            onPlayStarted: onPlayVoice
-                        )
-                        .padding(.horizontal, 10)
-                        .padding(.top, hasTopHeader ? 2 : 8)
-                    } else if let att = message.attachment {
-                        if att.isImage {
-                            photoAttachmentView(att)
-                                .padding(.top, hasTopHeader ? 4 : 3)
-                                .padding(.horizontal, 3)
-                                .padding(.bottom, isCaptionlessPhoto ? 3 : 0)
-                        } else {
-                            fileAttachmentView(att)
+                        if let reply = message.replyTo {
+                            replyPreviewBlock(reply)
                                 .padding(.horizontal, 10)
                                 .padding(.top, hasTopHeader ? 2 : 8)
                         }
-                    }
 
-                    if !message.content.isEmpty {
-                        Text(RichMessageText.attributed(message.content, accentColor: accentColor))
-                            .font(.system(size: 16))
-                            .foregroundStyle(isOutgoing ? EchoColors.outgoingText : Color.primary)
-                            .tint(isOutgoing ? EchoColors.outgoingMeta : accentColor)
-                            .textSelection(.enabled)
-                            .padding(.horizontal, 12)
-                            .padding(.top, (hasTopHeader || message.attachment != nil) ? 2 : 8)
-                    }
-
-                    if let preview = message.linkPreview, !preview.title.isEmpty {
-                        linkPreviewCard(preview)
+                        if let voice = message.voice, let att = message.attachment {
+                            VoiceBubbleContent(
+                                messageId: message.id,
+                                voice: voice,
+                                attachment: att,
+                                isOutgoing: isOutgoing,
+                                accentColor: accentColor,
+                                onPlayStarted: onPlayVoice
+                            )
                             .padding(.horizontal, 10)
+                            .padding(.top, hasTopHeader ? 2 : 8)
+                        } else if let att = message.attachment {
+                            if att.isImage {
+                                photoAttachmentView(att)
+                                    .padding(.top, hasTopHeader ? 4 : 3)
+                                    .padding(.horizontal, 3)
+                                    .padding(.bottom, isCaptionlessPhoto ? 3 : 0)
+                            } else {
+                                fileAttachmentView(att)
+                                    .padding(.horizontal, 10)
+                                    .padding(.top, hasTopHeader ? 2 : 8)
+                            }
+                        }
+
+                        if !message.content.isEmpty {
+                            Text(usesInlineMeta ? inlineMetaAttributedText : RichMessageText.attributed(message.content, accentColor: accentColor))
+                                .font(.system(size: 16))
+                                .foregroundStyle(isOutgoing ? EchoColors.outgoingText : Color.primary)
+                                .tint(isOutgoing ? EchoColors.outgoingMeta : accentColor)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityLabel(message.content)
+                                .padding(.horizontal, 12)
+                                .padding(.top, (hasTopHeader || message.attachment != nil) ? 2 : 7)
+                                .padding(.bottom, usesInlineMeta ? 7 : 0)
+                        }
+
+                        if let preview = message.linkPreview, !preview.title.isEmpty {
+                            linkPreviewCard(preview)
+                                .padding(.horizontal, 10)
+                        }
+                    }
+
+                    if !isCaptionlessPhoto && !usesInlineMeta {
+                        metaRow(onMediaOverlay: false)
+                            .padding(.horizontal, 11)
+                            .padding(.bottom, 5)
                     }
                 }
-                .frame(maxWidth: hasPhoto ? 260 : 284, alignment: .leading)
-
-                if !isCaptionlessPhoto {
-                    metaRow(onMediaOverlay: false)
-                        .padding(.horizontal, 11)
-                        .padding(.bottom, 6)
+                .overlay(alignment: .bottomTrailing) {
+                    if usesInlineMeta {
+                        metaRow(onMediaOverlay: false)
+                            .padding(.trailing, 10)
+                            .padding(.bottom, 6)
+                    }
                 }
             }
-            .frame(minWidth: 72, alignment: .trailing)
         }
     }
 
@@ -680,5 +709,25 @@ private struct VoiceBubbleContent: View {
             let idx = min(src.count - 1, (i * src.count) / target)
             return src[idx]
         }
+    }
+}
+
+/// Constrains maximum bubble width while preserving tight shrink-wrapping for short messages.
+private struct ConstrainedWidthLayout: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let clampedWidth = proposal.width.map { min($0, maxWidth) } ?? maxWidth
+        return subview.sizeThatFits(ProposedViewSize(width: clampedWidth, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        subview.place(
+            at: bounds.origin,
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
+        )
     }
 }

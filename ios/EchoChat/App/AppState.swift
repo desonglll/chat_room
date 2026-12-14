@@ -79,8 +79,10 @@ final class AppState {
     var apnsDeviceToken: String?
     var pushServerEnabled: Bool = false
 
-    // Per-room unsent drafts persisted locally
+    // Per-room unsent drafts & in-memory timeline caches (eliminates enter-chat flicker)
     var draftsByRoomId: [String: String] = [:]
+    var cachedMessagesByRoomId: [String: [ChatMessage]] = [:]
+    var cachedPinsByRoomId: [String: [ChatPin]] = [:]
 
     // Tactile toast & interactive in-app message banner
     var toast: ToastPayload?
@@ -160,6 +162,8 @@ final class AppState {
         navigationPath = NavigationPath()
         activeChatId = nil
         draftsByRoomId = [:]
+        cachedMessagesByRoomId = [:]
+        cachedPinsByRoomId = [:]
         UserDefaults.standard.removeObject(forKey: "echo.drafts")
         try? await UNUserNotificationCenter.current().setBadgeCount(0)
     }
