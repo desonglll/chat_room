@@ -6,145 +6,17 @@ use openssl::pkey::{PKey, Private};
 use serde_json::json;
 use tokio::sync::Mutex;
 
+pub(crate) use super::fcm_sender::{classify_fcm_error, FcmSender};
 use super::{
-    config::{ApnsPushConfig, FcmPushConfig},
+    config::ApnsPushConfig,
     delivery::PushSendOutcome,
-    jwt::{sign_es256_apns_jwt, sign_rs256_jwt},
+    jwt::sign_es256_apns_jwt,
     models::PushPayload,
 };
 
 struct CachedToken {
     token: String,
     expires_at: Instant,
-}
-
-pub(crate) struct FcmSender {
-    client: reqwest::Client,
-    project_id: String,
-    client_email: String,
-    private_key: PKey<Private>,
-    oauth_cache: Mutex<Option<CachedToken>>,
-}
-
-impl FcmSender {
-    pub(crate) fn new(config: &FcmPushConfig, timeout_secs: u64) -> anyhow::Result<Self> {
-        let private_key = PKey::private_key_from_pem(config.private_key_pem().as_bytes())
-            .map_err(|err| anyhow::anyhow!("invalid FCM RSA private key PEM: {err}"))?;
-        let client = reqwest::Client::builder()
-            .use_rustls_tls()
-            .timeout(Duration::from_secs(timeout_secs))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()?;
-        Ok(Self {
-            client,
-            project_id: config.project_id.trim().to_owned(),
-            client_email: config.client_email.trim().to_owned(),
-            private_key,
-            oauth_cache: Mutex::new(None),
-        })
-    }
-
-    async fn access_token(&self) -> anyhow::Result<String> {
-        let mut guard = self.oauth_cache.lock().await;
-        if let Some(cached) = guard.as_ref() {
-            if Instant::now() < cached.expires_at {
-                return Ok(cached.token.clone());
-            }
-        }
-        let assertion = sign_rs256_jwt(
-            &self.private_key,
-            &self.client_email,
-            "https://oauth2.googleapis.com/token",
-            "https://www.googleapis.com/auth/firebase.messaging",
-        )?;
-        let resp = self
-            .client
-            .post("https://oauth2.googleapis.com/token")
-            .form(&[
-                ("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"),
-                ("assertion", assertion.as_str()),
-            ])
-            .send()
-            .await?;
-        if !resp.status().is_success() {
-            anyhow::bail!("FCM OAuth2 token exchange failed: HTTP {}", resp.status());
-        }
-        let body: serde_json::Value = resp.json().await?;
-        let token = body["access_token"]
-            .as_str()
-            .ok_or_else(|| anyhow::anyhow!("FCM OAuth2 response missing access_token"))?
-            .to_owned();
-        let ttl = body["expires_in"]
-            .as_u64()
-            .unwrap_or(3600)
-            .saturating_sub(120);
-        *guard = Some(CachedToken {
-            token: token.clone(),
-            expires_at: Instant::now() + Duration::from_secs(ttl.max(60)),
-        });
-        Ok(token)
-    }
-
-    pub(crate) async fn send(&self, device_token: &str, payload: &PushPayload) -> PushSendOutcome {
-        let Ok(access_token) = self.access_token().await else {
-            tracing::warn!("FCM OAuth2 access token acquisition failed");
-            return PushSendOutcome::Retryable;
-        };
-        let url = format!(
-            "https://fcm.googleapis.com/v1/projects/{}/messages:send",
-            self.project_id
-        );
-        let channel_id = if payload.silent {
-            "messages_silent"
-        } else {
-            "messages_default"
-        };
-        let body = json!({
-            "message": {
-                "token": device_token,
-                "notification": {
-                    "title": payload.title,
-                    "body": payload.body.as_deref().unwrap_or(""),
-                },
-                "data": {
-                    "url": payload.url,
-                    "tag": payload.tag,
-                    "silent": if payload.silent { "1" } else { "0" },
-                },
-                "android": {
-                    "priority": "high",
-                    "collapse_key": payload.tag,
-                    "notification": {
-                        "tag": payload.tag,
-                        "channel_id": channel_id,
-                    }
-                }
-            }
-        });
-        match self
-            .client
-            .post(url)
-            .bearer_auth(access_token)
-            .json(&body)
-            .send()
-            .await
-        {
-            Ok(resp) if resp.status().is_success() => PushSendOutcome::Delivered,
-            Ok(resp) => {
-                let status = resp.status();
-                let text = resp.text().await.unwrap_or_default();
-                let outcome = classify_fcm_error(status, &text);
-                if outcome == PushSendOutcome::Retryable {
-                    tracing::warn!("FCM delivery failed with HTTP {status}");
-                }
-                outcome
-            }
-            Err(err) => {
-                tracing::warn!("FCM delivery transport error: {err}");
-                PushSendOutcome::Retryable
-            }
-        }
-    }
 }
 
 pub(crate) struct ApnsSender {
@@ -278,17 +150,6 @@ impl ApnsSender {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         Ok((status, text))
-    }
-}
-
-pub(crate) fn classify_fcm_error(status: reqwest::StatusCode, body: &str) -> PushSendOutcome {
-    if status == reqwest::StatusCode::NOT_FOUND
-        || body.contains("UNREGISTERED")
-        || body.contains("INVALID_ARGUMENT")
-    {
-        PushSendOutcome::Expired
-    } else {
-        PushSendOutcome::Retryable
     }
 }
 

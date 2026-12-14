@@ -9,7 +9,7 @@
 import type { MenuItem } from '@tg/ui'
 import type { BroadcastMessage } from '@tg/core'
 import type { MessageActions } from './types'
-import { CopyGlyph, DeleteGlyph, EditGlyph, ForwardGlyph, PinGlyph, ReplyGlyph, SelectGlyph } from './icons'
+import { CopyGlyph, DeleteGlyph, EditGlyph, ForwardGlyph, PinGlyph, ReplyGlyph, SelectGlyph, TickGlyph } from './icons'
 import { t } from '../../i18n/index'
 
 export interface MenuFacts {
@@ -76,6 +76,12 @@ export function buildMessageMenu(message: BroadcastMessage, actions: MessageActi
     label: t('w.ux.copyLink'),
     icon: <CopyGlyph />,
     onSelect: actions.onCopyLink,
+  })
+  add(live && actions.onViewReadReceipts !== undefined, {
+    id: 'read-receipts',
+    label: '已读详情',
+    icon: <TickGlyph double />,
+    onSelect: actions.onViewReadReceipts,
   })
   add(message.delivery_state === 'failed' && actions.onRetry !== undefined, {
     id: 'retry',

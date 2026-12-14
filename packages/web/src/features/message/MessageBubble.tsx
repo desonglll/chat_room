@@ -35,6 +35,7 @@ function ChatBubble({
   actions = NO_ACTIONS,
   viewerId,
   delivery: explicitDelivery,
+  readSummary,
   selectionMode = false,
   reserveAvatar,
 }: MessageBubbleProps & { message: BroadcastMessage }) {
@@ -60,7 +61,7 @@ function ChatBubble({
     hasReactions: reactions.length > 0,
   })
 
-  const parts = metaParts(message, ctx.isOutgoing, delivery)
+  const parts = metaParts(message, ctx.isOutgoing, delivery, readSummary)
   const spacer = <MetaSpacer parts={parts} />
   const items = selectionMode ? [] : buildMessageMenu(message, actions, facts)
   const reactable = !selectionMode && canReact(message, actions, facts)
@@ -125,6 +126,7 @@ function ChatBubble({
           overlay={layout.metaMode === 'overlay'}
           dateTime={message.timestamp}
           onRetry={actions.onRetry}
+          onViewReadReceipts={actions.onViewReadReceipts}
         />
       </BubbleFrame>
       {/* TG-203: a channel post's comments entry, under the bubble. */}

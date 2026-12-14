@@ -294,6 +294,7 @@ fn presence_read_receipt_and_system_frames_serialize_unchanged() {
             user_id: id(3),
             username: "alice".into(),
             message_id: id(10),
+            read_at: None,
         },
         json!({ "type": "read_receipt", "user_id": id(3), "username": "alice",
             "message_id": id(10) }),

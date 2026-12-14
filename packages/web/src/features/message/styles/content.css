@@ -62,11 +62,13 @@
 
 .tg-bubble__image {
   display: block;
-  inline-size: 100%;
+  inline-size: min(100%, 260px);
+  aspect-ratio: 4 / 3;
   min-inline-size: calc(var(--tg-space-20) * 1.5);
   min-block-size: var(--tg-space-20);
   max-block-size: calc(var(--tg-bubble-max-width) * 0.75);
   object-fit: cover;
+  background: var(--tg-bg-secondary);
 }
 
 /* Borderless: the bubble is exactly the photo, up to the bubble's max width. */
@@ -81,7 +83,7 @@
 }
 
 .tg-bubble[data-frame='media'] .tg-bubble__image {
-  inline-size: auto;
+  inline-size: min(260px, 72vw);
   max-inline-size: 100%;
 }
 

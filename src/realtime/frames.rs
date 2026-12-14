@@ -256,6 +256,8 @@ pub enum ChatMessage {
         user_id: Uuid,
         username: String,
         message_id: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        read_at: Option<DateTime<Utc>>,
     },
 
     /// Server → Client: system event (join / leave).

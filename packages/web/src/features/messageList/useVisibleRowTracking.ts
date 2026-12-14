@@ -46,10 +46,22 @@ export function useVisibleRowTracking({
   const [topRowKey, setTopRowKey] = useState('')
   const [seenKey, setSeenKey] = useState('')
   const seenTimeRef = useRef(0)
-  const [unreadDividerId, setUnreadDividerId] = useState('')
+  const capturedUnreadRef = useRef<{ chatId: string; id: string } | null>(null)
   const initialAnchoredRef = useRef(false)
   const syncRafRef = useRef(0)
   const { all } = view
+
+  // Compute unread divider synchronously on first ready render to prevent a post-paint layout jump.
+  const unreadDividerId = useMemo(() => {
+    if (capturedUnreadRef.current && capturedUnreadRef.current.chatId === chatId) {
+      return capturedUnreadRef.current.id
+    }
+    if (!historyReady) return ''
+    const cursor = readCursors[currentUserId] ?? ''
+    const firstUnread = findFirstUnreadId(liveMessages, cursor, currentUserId)
+    capturedUnreadRef.current = { chatId, id: firstUnread }
+    return firstUnread
+  }, [chatId, historyReady, liveMessages, readCursors, currentUserId])
 
   const initialMountLocation = useMemo(() => {
     if (initialLocation) return initialLocation
@@ -71,12 +83,9 @@ export function useVisibleRowTracking({
   useEffect(() => {
     if (!historyReady || initialAnchoredRef.current) return
     initialAnchoredRef.current = true
-    const cursor = readCursors[currentUserId] ?? ''
-    const firstUnread = findFirstUnreadId(liveMessages, cursor, currentUserId)
-    if (firstUnread) setUnreadDividerId(firstUnread)
-    const saved = !firstUnread && !targetMessageId ? loadScrollAnchor(chatId) : null
+    const saved = !unreadDividerId && !targetMessageId ? loadScrollAnchor(chatId) : null
     if (saved && !saved.atBottom) pinAt(saved.key, saved.offsetPx)
-  }, [historyReady, liveMessages, readCursors, currentUserId, chatId, targetMessageId, pinAt])
+  }, [historyReady, unreadDividerId, chatId, targetMessageId, pinAt])
 
   useEffect(() => {
     return () => {

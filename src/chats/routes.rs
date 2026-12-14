@@ -162,6 +162,10 @@ fn chat_scoped_routes(prefix: &str, multipart_body_limit: usize) -> Router<Arc<A
             axum::routing::delete(crate::messages::link_previews::handlers::hide_link_preview),
         )
         .route(
+            &path("/:id/messages/:message_id/reads"),
+            get(crate::messages::read_receipt_handlers::get_message_reads),
+        )
+        .route(
             &path("/:id/notification-exception"),
             axum::routing::put(crate::notifications::exception_handlers::put_exception),
         )

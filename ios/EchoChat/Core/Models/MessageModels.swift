@@ -116,12 +116,54 @@ nonisolated struct ReadReceipt: Codable, Sendable, Hashable {
     let userId: String
     let username: String
     let messageId: String
+    let readAt: String?
 
     enum CodingKeys: String, CodingKey {
         case username
         case userId = "user_id"
         case messageId = "message_id"
+        case readAt = "read_at"
     }
+}
+
+nonisolated struct MessageReaderEntry: Codable, Sendable, Hashable, Identifiable {
+    let userId: String
+    let username: String
+    let displayName: String
+    let avatarEmoji: String
+    let readAt: String?
+
+    var id: String { userId }
+    var shownName: String { displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? username : displayName }
+
+    enum CodingKeys: String, CodingKey {
+        case username
+        case userId = "user_id"
+        case displayName = "display_name"
+        case avatarEmoji = "avatar_emoji"
+        case readAt = "read_at"
+    }
+}
+
+nonisolated struct MessageReadDetails: Codable, Sendable, Hashable {
+    let messageId: String
+    let totalRecipients: Int
+    let readCount: Int
+    let readBy: [MessageReaderEntry]
+    let unreadBy: [MessageReaderEntry]
+
+    enum CodingKeys: String, CodingKey {
+        case messageId = "message_id"
+        case totalRecipients = "total_recipients"
+        case readCount = "read_count"
+        case readBy = "read_by"
+        case unreadBy = "unread_by"
+    }
+}
+
+struct MessageReadSummary: Hashable, Sendable {
+    let readCount: Int
+    let totalRecipients: Int
 }
 
 nonisolated struct LinkPreview: Codable, Sendable, Hashable {

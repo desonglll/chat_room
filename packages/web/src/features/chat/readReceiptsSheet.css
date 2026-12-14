@@ -1,0 +1,137 @@
+.tg-reads {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tg-space-3);
+  max-block-size: 62vh;
+  overflow-y: auto;
+  padding-block: var(--tg-space-1);
+}
+
+.tg-reads__state {
+  display: grid;
+  place-items: center;
+  min-block-size: 120px;
+}
+
+.tg-reads__error {
+  margin: 0;
+  color: var(--tg-danger);
+  font-size: var(--tg-type-subtitle-size);
+  text-align: center;
+  padding: var(--tg-space-4) 0;
+}
+
+.tg-reads__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--tg-space-2);
+  padding: var(--tg-space-2) var(--tg-space-3);
+  border-radius: var(--tg-radius-md);
+  background: var(--tg-bg-secondary);
+  font-size: var(--tg-type-subtitle-size);
+}
+
+.tg-reads__pill {
+  padding: 2px 8px;
+  border-radius: var(--tg-radius-pill);
+  font-weight: var(--tg-weight-semibold);
+}
+
+.tg-reads__pill--read {
+  background: color-mix(in srgb, var(--tg-accent) 16%, transparent);
+  color: var(--tg-accent);
+}
+
+.tg-reads__pill--unread {
+  background: color-mix(in srgb, var(--tg-text-secondary) 14%, transparent);
+  color: var(--tg-text-secondary);
+}
+
+.tg-reads__total {
+  margin-inline-start: auto;
+  color: var(--tg-text-tertiary);
+}
+
+.tg-reads__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tg-space-1);
+}
+
+.tg-reads__heading {
+  margin: 0;
+  padding: 0 var(--tg-space-1);
+  font-size: var(--tg-type-caption-size);
+  font-weight: var(--tg-weight-semibold);
+  color: var(--tg-text-secondary);
+}
+
+.tg-reads__empty {
+  margin: 0;
+  padding: var(--tg-space-2) var(--tg-space-1);
+  color: var(--tg-text-tertiary);
+  font-size: var(--tg-type-subtitle-size);
+}
+
+.tg-reads__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tg-reads__row {
+  display: flex;
+  align-items: center;
+  gap: var(--tg-space-2);
+  padding: var(--tg-space-1) var(--tg-space-2);
+  border-radius: var(--tg-radius-sm);
+}
+
+.tg-reads__info {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.tg-reads__name {
+  font-size: var(--tg-type-body-size);
+  font-weight: var(--tg-weight-medium);
+  color: var(--tg-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tg-reads__handle {
+  font-size: var(--tg-type-caption-size);
+  color: var(--tg-text-tertiary);
+}
+
+.tg-reads__time {
+  flex: none;
+  font-size: var(--tg-type-caption-size);
+  color: var(--tg-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tg-bubble__delivery--reads {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.tg-bubble__read-count {
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}

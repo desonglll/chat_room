@@ -27,9 +27,14 @@ const config: CapacitorConfig = {
     captureInput: true,
     webContentsDebuggingEnabled: Boolean(process.env.CAP_DEBUG_WEBVIEW),
     appendUserAgent: 'EchoChat-Android/1.0',
-    backgroundColor: '#17212b',
+    backgroundColor: '#181818',
   },
   plugins: {
+    SystemBars: {
+      // MainActivity owns edge-to-edge + WindowInsetsAnimationCompat so Capacitor's
+      // SystemBars never snaps decorView padding abruptly when IME opens/closes.
+      insetsHandling: 'disable',
+    },
     Keyboard: {
       // Native iOS EchoRootViewController & Android WindowInsetsAnimationCompat own
       // frame-synchronized WebView + composer resizing; disable plugin body hacks.
@@ -38,7 +43,7 @@ const config: CapacitorConfig = {
     },
     SplashScreen: {
       launchAutoHide: false,
-      backgroundColor: '#17212b',
+      backgroundColor: '#181818',
       androidScaleType: 'CENTER_CROP',
       showSpinner: false,
       splashFullScreen: true,

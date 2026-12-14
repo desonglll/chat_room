@@ -168,6 +168,24 @@ export interface EchoNativePlugin {
   authenticateBiometric(options: { reason: string }): Promise<{ verified: boolean }>
   setBadgeCount(options: { count: number }): Promise<void>
   clearChatNotifications(options: { tag?: string }): Promise<void>
+  showStrongNotification?(options: {
+    title: string
+    body: string
+    url: string
+    tag: string
+    messageId?: string
+    silent?: boolean
+  }): Promise<{ shown: boolean }>
+  syncBackgroundPush?(options: {
+    enabled: boolean
+    apiBaseUrl: string
+    authToken: string
+    userId: string
+    detailLevel: string
+    activeChatId: string
+  }): Promise<void>
+  syncNativeTheme?(options: { bg: string; isDark: boolean }): Promise<void>
+  requestBatteryOptimizationExemption?(): Promise<{ ignoring: boolean }>
   configureAudioSession(options: { mode: 'playback' | 'record' }): Promise<void>
   getDeviceInfo(): Promise<{ platform: string; appVersion: string; buildNumber: string; osVersion: string }>
   configureComposer(options: NativeComposerConfig): Promise<void>

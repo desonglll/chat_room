@@ -7,9 +7,22 @@
 import type { AuthStore, NotificationDetailLevel } from '@tg/core'
 import { authStore, selectToken, settingsStore, uiStore } from '@tg/core'
 import { apiClient } from '../client'
+import { publicOrigin } from '../origin'
 import { browserStorage } from '../platform'
 import { getNativePlugin, nativePlatform } from './detect'
-import { clearNativeChatNotifications } from './echoNative'
+import { clearNativeChatNotifications, syncNativeBackgroundPush } from './echoNative'
+import {
+  requestNativeLocalNotificationPermission,
+  sendNativeLocalTestNotification,
+  showNativeLocalNotification,
+  syncBackgroundKeepalive,
+} from './nativePushLocal'
+
+export {
+  requestNativeLocalNotificationPermission,
+  sendNativeLocalTestNotification,
+  showNativeLocalNotification,
+}
 import type { CapacitorLocalNotificationsPlugin, CapacitorPushPlugin } from './types'
 import type { PushState, PushStatusSnapshot } from '../../features/pwa/webPush'
 
@@ -18,7 +31,6 @@ const PROMPTED_KEY = 'tg.native_notify_prompted.v1'
 
 type NativeTransport = 'apns' | 'fcm'
 
-let nextLocalId = Math.floor(Date.now() % 1_000_000) + 100
 let syncInFlight = false
 
 function currentTransport(): NativeTransport | null {
@@ -79,56 +91,6 @@ function requestOsPushToken(push: CapacitorPushPlugin, timeoutMs = 10_000): Prom
       void push.register().catch((err: unknown) => finish(false, String(err)))
     })
   })
-}
-
-export async function requestNativeLocalNotificationPermission(): Promise<boolean> {
-  const local = getNativePlugin<CapacitorLocalNotificationsPlugin>('LocalNotifications')
-  if (!local) return false
-  const current = await local.checkPermissions().catch(() => ({ display: 'denied' as const }))
-  if (current.display === 'granted') return true
-  if (current.display === 'denied') return false
-  const asked = await local.requestPermissions().catch(() => ({ display: 'denied' as const }))
-  return asked.display === 'granted'
-}
-
-export async function showNativeLocalNotification(options: {
-  title: string
-  body: string
-  url: string
-  tag: string
-  silent?: boolean
-}): Promise<boolean> {
-  const local = getNativePlugin<CapacitorLocalNotificationsPlugin>('LocalNotifications')
-  if (!local) return false
-  const perm = await local.checkPermissions().catch(() => ({ display: 'denied' as const }))
-  if (perm.display !== 'granted') return false
-  const id = (nextLocalId = (nextLocalId % 2_000_000_000) + 1)
-  try {
-    await local.schedule({
-      notifications: [
-        {
-          id,
-          title: options.title,
-          body: options.body,
-          channelId: options.silent ? 'messages_silent' : 'messages_default',
-          threadIdentifier: options.tag,
-          group: options.tag,
-          smallIcon: 'ic_stat_echo',
-          ...(options.silent ? {} : { sound: 'default' }),
-          extra: { url: options.url, tag: options.tag },
-        },
-      ],
-    })
-    return true
-  } catch {
-    return false
-  }
-}
-
-export async function sendNativeLocalTestNotification(title: string, body: string): Promise<boolean> {
-  const granted = await requestNativeLocalNotificationPermission()
-  if (!granted) return false
-  return showNativeLocalNotification({ title, body, url: '/', tag: 'test:local', silent: false })
 }
 
 export async function nativePushStatus(): Promise<PushStatusSnapshot> {
@@ -195,6 +157,7 @@ export async function enableNativePush(level: NotificationDetailLevel): Promise<
 
 export async function updateNativePushDetailLevel(level: NotificationDetailLevel): Promise<void> {
   persistLocalDetailLevel(level)
+  syncBackgroundKeepalive(authStore)
   const transport = currentTransport()
   const deviceToken = readStoredToken()
   const authToken = selectToken(authStore.getState())
@@ -208,6 +171,14 @@ export async function updateNativePushDetailLevel(level: NotificationDetailLevel
 }
 
 export async function disableNativePush(explicitToken?: string): Promise<PushState> {
+  void syncNativeBackgroundPush({
+    enabled: false,
+    apiBaseUrl: publicOrigin(),
+    authToken: '',
+    userId: '',
+    detailLevel: settingsStore.getState().notificationDetailLevel,
+    activeChatId: '',
+  })
   const transport = currentTransport()
   const deviceToken = readStoredToken()
   const authToken = explicitToken || selectToken(authStore.getState())
@@ -239,11 +210,36 @@ export async function sendNativeTestPush(): Promise<{ sent: number; failed: numb
     .catch(() => null)
 }
 
+async function uploadNativeToken(
+  authToken: string,
+  transport: NativeTransport,
+  deviceToken: string,
+  detailLevel: NotificationDetailLevel,
+): Promise<boolean> {
+  try {
+    await apiClient.json('POST', '/api/push/native/subscriptions', {
+      token: authToken,
+      body: {
+        transport,
+        token: deviceToken,
+        platform: nativePlatform(),
+        detail_level: detailLevel,
+      },
+    })
+    writeStoredToken(deviceToken)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
- * Automatically requests OS notification permission once after first sign-in and keeps the
- * APNs/FCM device token registered & refreshed whenever the server transport is enabled.
+ * Automatically requests OS notification permission when needed, keeps the Android
+ * native background keepalive service synced (zero-FCM fallback for mainland CN / OEM
+ * devices), and keeps APNs/FCM tokens registered & refreshed.
  */
 export async function syncNativePushRegistration(store: AuthStore): Promise<void> {
+  syncBackgroundKeepalive(store)
   if (syncInFlight) return
   const authToken = selectToken(store.getState())
   const transport = currentTransport()
@@ -251,37 +247,44 @@ export async function syncNativePushRegistration(store: AuthStore): Promise<void
   syncInFlight = true
   try {
     const settings = settingsStore.getState()
-    if (settings.notificationsEnabled && !browserStorage.getItem(PROMPTED_KEY)) {
-      browserStorage.setItem(PROMPTED_KEY, '1')
-      await requestNativeLocalNotificationPermission()
-    }
     const push = getNativePlugin<CapacitorPushPlugin>('PushNotifications')
+    if (settings.notificationsEnabled) {
+      let granted = false
+      if (push) {
+        const perm = await push.checkPermissions().catch(() => ({ receive: 'denied' as const }))
+        if (perm.receive === 'granted') {
+          granted = true
+        } else if (perm.receive !== 'denied' && !browserStorage.getItem(PROMPTED_KEY)) {
+          browserStorage.setItem(PROMPTED_KEY, '1')
+          const asked = await push.requestPermissions().catch(() => ({ receive: 'denied' as const }))
+          granted = asked.receive === 'granted'
+        }
+      }
+      if (!granted) {
+        await requestNativeLocalNotificationPermission()
+      }
+    }
     if (!push || !(await serverSupportsTransport(transport))) return
     const perm = await push.checkPermissions().catch(() => ({ receive: 'denied' as const }))
     if (perm.receive !== 'granted') return
-    const deviceToken = await requestOsPushToken(push).catch(() => '')
+    const deviceToken = await requestOsPushToken(push, 8_000).catch(() => '')
     if (!deviceToken) return
-    await apiClient
-      .json('POST', '/api/push/native/subscriptions', {
-        token: authToken,
-        body: {
-          transport,
-          token: deviceToken,
-          platform: nativePlatform(),
-          detail_level: settings.notificationDetailLevel,
-        },
-      })
-      .catch(() => undefined)
-    writeStoredToken(deviceToken)
+    await uploadNativeToken(authToken, transport, deviceToken, settings.notificationDetailLevel)
   } finally {
     syncInFlight = false
   }
 }
 
-/** Attach OS notification tap routing (remote + local) and foreground duplicate suppression. */
+/** Attach OS notification tap routing (remote + local), token rotation, and background service sync. */
 export function bindNativePushRouting(navigate: (url: string) => void, store: AuthStore = authStore): void {
   const push = getNativePlugin<CapacitorPushPlugin>('PushNotifications')
   if (push) {
+    void push.addListener('registration', ({ value }) => {
+      const authToken = selectToken(store.getState())
+      const transport = currentTransport()
+      if (!authToken || !transport || !value) return
+      void uploadNativeToken(authToken, transport, value, settingsStore.getState().notificationDetailLevel)
+    })
     void push.addListener('pushNotificationActionPerformed', (action) => {
       const url = action.notification?.data?.url
       if (typeof url === 'string' && url.startsWith('/')) navigate(url)
@@ -303,6 +306,11 @@ export function bindNativePushRouting(navigate: (url: string) => void, store: Au
     })
   }
 
+  // Keep Android native background keepalive service synced with auth, settings, and active chat.
+  syncBackgroundKeepalive(store)
+  settingsStore.subscribe(() => syncBackgroundKeepalive(store))
+  uiStore.subscribe(() => syncBackgroundKeepalive(store))
+
   // Auto-sync token on initial authenticated boot, on sign-in, and on foreground resume.
   if (selectToken(store.getState())) {
     void syncNativePushRegistration(store)
@@ -315,6 +323,7 @@ export function bindNativePushRouting(navigate: (url: string) => void, store: Au
       void syncNativePushRegistration(store)
     } else if (!nextUserId) {
       lastUserId = ''
+      syncBackgroundKeepalive(store)
     }
   })
   window.addEventListener('tg:native-resume', () => {

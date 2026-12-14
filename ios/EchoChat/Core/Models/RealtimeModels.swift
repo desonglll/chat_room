@@ -73,7 +73,7 @@ nonisolated enum ChatServerFrame: Sendable {
     case authFail(reason: String)
     case historyComplete
     case broadcast(BroadcastFrame)
-    case readReceipt(userId: String, username: String, messageId: String)
+    case readReceipt(userId: String, username: String, messageId: String, readAt: String?)
     case messageRecalled(messageId: String, recalledAt: String)
     case messagesDeleted(messageIds: [String])
     case messageEdited(messageId: String, content: String, editedAt: String)
@@ -112,7 +112,7 @@ nonisolated enum ChatServerFrame: Sendable {
             return .broadcast(f)
         case "read_receipt":
             guard let f = try? decoder.decode(ReadReceiptFrame.self, from: data) else { return nil }
-            return .readReceipt(userId: f.userId, username: f.username, messageId: f.messageId)
+            return .readReceipt(userId: f.userId, username: f.username, messageId: f.messageId, readAt: f.readAt)
         case "message_recalled":
             guard let f = try? decoder.decode(RecalledFrame.self, from: data) else { return nil }
             return .messageRecalled(messageId: f.messageId, recalledAt: f.recalledAt)
@@ -233,8 +233,13 @@ private nonisolated struct AuthOKFrame: Decodable {
 }
 private nonisolated struct AuthFailFrame: Decodable { let reason: String }
 private nonisolated struct ReadReceiptFrame: Decodable {
-    let userId: String; let username: String; let messageId: String
-    enum CodingKeys: String, CodingKey { case username; case userId = "user_id"; case messageId = "message_id" }
+    let userId: String; let username: String; let messageId: String; let readAt: String?
+    enum CodingKeys: String, CodingKey {
+        case username
+        case userId = "user_id"
+        case messageId = "message_id"
+        case readAt = "read_at"
+    }
 }
 private nonisolated struct RecalledFrame: Decodable {
     let messageId: String; let recalledAt: String

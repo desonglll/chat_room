@@ -22,9 +22,12 @@ export interface ChatTimeline {
   historyReady: boolean
   /** user_id → the newest message_id that user has read (server read cursor). */
   readCursors: Record<string, string>
+  /** user_id → ISO timestamp when the user last advanced their read cursor. */
+  readTimestamps?: Record<string, string>
 }
 
-const EMPTY_TIMELINE: ChatTimeline = { messages: [], historyReady: false, readCursors: {} }
+const EMPTY_TIMELINE: ChatTimeline = { messages: [], historyReady: false, readCursors: {}, readTimestamps: {} }
+const MAX_CACHED_TIMELINES = 15
 
 export interface MessageState {
   timelines: Record<string, ChatTimeline>
@@ -39,9 +42,11 @@ export interface MessageState {
    */
   prependHistory(chatId: string, page: readonly BroadcastMessage[]): number
   /** Replace/advance read cursors (the `auth_ok` snapshot or one `read_receipt` frame). */
-  applyReadReceipts(chatId: string, receipts: readonly Pick<ReadReceipt, 'user_id' | 'message_id'>[]): void
+  applyReadReceipts(chatId: string, receipts: readonly Pick<ReadReceipt, 'user_id' | 'message_id' | 'read_at'>[]): void
   /** Merge one live/replayed/caught-up broadcast; returns the acknowledged client id. */
   applyBroadcast(chatId: string, incoming: BroadcastMessage, motion: MessageMotion): string
+  /** Merge a batch of replayed broadcasts in a single store update (eliminates replay flicker). */
+  applyBroadcastBatch(chatId: string, incoming: readonly BroadcastMessage[], motion: MessageMotion): string[]
   appendOptimistic(chatId: string, input: Omit<Parameters<typeof createOptimisticMessage>[0], 'messages'>): void
   markDelivery(chatId: string, clientMessageId: string, state: 'sending' | 'failed'): void
   /** Remove an optimistic (`pending:<clientMessageId>`) row dismissed by the user. */
@@ -59,9 +64,20 @@ type TimelineUpdate = (timeline: ChatTimeline) => ChatTimeline
 export const createMessageStore = () =>
   createStore<MessageState>()((set) => {
     const update = (chatId: string, mutate: TimelineUpdate) =>
-      set((state) => ({
-        timelines: { ...state.timelines, [chatId]: mutate(state.timelines[chatId] ?? EMPTY_TIMELINE) },
-      }))
+      set((state) => {
+        const nextTimeline = mutate(state.timelines[chatId] ?? EMPTY_TIMELINE)
+        const timelines: Record<string, ChatTimeline> = {}
+        for (const [id, tl] of Object.entries(state.timelines)) {
+          if (id !== chatId) timelines[id] = tl
+        }
+        timelines[chatId] = nextTimeline
+        const keys = Object.keys(timelines)
+        while (keys.length > MAX_CACHED_TIMELINES) {
+          const oldest = keys.shift()
+          if (oldest && oldest !== chatId) delete timelines[oldest]
+        }
+        return { timelines }
+      })
 
     return {
       timelines: {},
@@ -85,8 +101,12 @@ export const createMessageStore = () =>
         if (receipts.length === 0) return
         update(chatId, (timeline) => {
           const readCursors = { ...timeline.readCursors }
-          for (const receipt of receipts) readCursors[receipt.user_id] = receipt.message_id
-          return { ...timeline, readCursors }
+          const readTimestamps = { ...timeline.readTimestamps }
+          for (const receipt of receipts) {
+            readCursors[receipt.user_id] = receipt.message_id
+            if (receipt.read_at) readTimestamps[receipt.user_id] = receipt.read_at
+          }
+          return { ...timeline, readCursors, readTimestamps }
         })
       },
       applyBroadcast: (chatId, incoming, motion) => {
@@ -95,6 +115,20 @@ export const createMessageStore = () =>
           const result = mergeIncomingBroadcast(timeline.messages, incoming, motion)
           acknowledged = result.acknowledgedClientId
           return { ...timeline, messages: result.messages }
+        })
+        return acknowledged
+      },
+      applyBroadcastBatch: (chatId, incoming, motion) => {
+        if (incoming.length === 0) return []
+        const acknowledged: string[] = []
+        update(chatId, (timeline) => {
+          let messages = timeline.messages
+          for (const frame of incoming) {
+            const result = mergeIncomingBroadcast(messages, frame, motion)
+            messages = result.messages
+            if (result.acknowledgedClientId) acknowledged.push(result.acknowledgedClientId)
+          }
+          return { ...timeline, messages }
         })
         return acknowledged
       },
@@ -211,6 +245,29 @@ export function peerReadThrough(timeline: ChatTimeline, viewerId: string): strin
     if (cursorIds.size === 0) break
   }
   return newest
+}
+
+export function countMessageReaders(
+  timeline: ChatTimeline,
+  participantIds: readonly string[],
+  message: BroadcastMessage,
+  viewerId: string,
+): { readCount: number; totalRecipients: number } {
+  const senderId = message.sender_id ?? viewerId
+  const totalRecipients = participantIds.filter((id) => id !== senderId).length
+  if (totalRecipients === 0) return { readCount: 0, totalRecipients: 0 }
+  const msgById = new Map<string, BroadcastMessage>()
+  for (const row of timeline.messages) {
+    if (row.type === 'broadcast') msgById.set(row.message_id, row)
+  }
+  let readCount = 0
+  for (const [userId, cursorMsgId] of Object.entries(timeline.readCursors)) {
+    if (userId === senderId) continue
+    const cursorMsg = msgById.get(cursorMsgId)
+    if (!cursorMsg) continue
+    if (byTimeThenId(cursorMsg, message) >= 0) readCount += 1
+  }
+  return { readCount: Math.min(readCount, totalRecipients), totalRecipients }
 }
 
 export const selectTimeline = (chatId: string) => (state: MessageState) => state.timelines[chatId] ?? EMPTY_TIMELINE

@@ -50,26 +50,41 @@ export interface MetaParts {
   time: string
   /** `null` for incoming messages: ticks are only ever shown on your own messages. */
   delivery: DeliveryStatus | null
+  /** Compact group read count label (e.g. `2/5`) for outgoing messages. */
+  readBadge: string
   /** The whole meta as one sentence for assistive technology. */
   label: string
   /** TG-202: a channel post's views and signature, drawn before the time. */
   post: ChannelPostParts | null
 }
 
-export function metaParts(message: BroadcastMessage, outgoing: boolean, delivery: DeliveryStatus): MetaParts {
+export function metaParts(
+  message: BroadcastMessage,
+  outgoing: boolean,
+  delivery: DeliveryStatus,
+  readSummary?: { readCount: number; totalRecipients: number },
+): MetaParts {
   const edited = message.edited_at !== null && message.recalled_at === null
   const time = formatMessageTime(message.timestamp)
   const shown = outgoing ? delivery : null
   const post = channelPostOf(message)
+  const readBadge =
+    outgoing &&
+    (shown === 'sent' || shown === 'read') &&
+    readSummary &&
+    readSummary.totalRecipients > 1
+      ? `${readSummary.readCount}/${readSummary.totalRecipients}`
+      : ''
   const label = [
     post ? channelPostLabel(post) : '',
     edited ? t('w.message.c36776') : '',
     time,
+    readBadge ? `${readBadge} 已读` : '',
     shown === null ? '' : DELIVERY_LABEL[shown],
   ]
     .filter(Boolean)
     .join(' ')
-  return { edited, time, delivery: shown, label, post }
+  return { edited, time, delivery: shown, readBadge, label, post }
 }
 
 function DeliveryIcon({ delivery }: { delivery: DeliveryStatus }) {
@@ -82,10 +97,12 @@ function MetaInner({
   parts,
   visible = false,
   onRetry,
+  onViewReadReceipts,
 }: {
   parts: MetaParts
   visible?: boolean
   onRetry?: (() => void) | undefined
+  onViewReadReceipts?: (() => void) | undefined
 }) {
   return (
     <>
@@ -106,8 +123,24 @@ function MetaInner({
         >
           <DeliveryIcon delivery={parts.delivery} />
         </button>
+      ) : visible && (parts.delivery === 'sent' || parts.delivery === 'read') && onViewReadReceipts ? (
+        <button
+          type="button"
+          className="tg-bubble__delivery tg-bubble__delivery--reads"
+          data-delivery={parts.delivery}
+          aria-label="查看已读详情"
+          title="查看已读详情"
+          onClick={(event) => {
+            event.stopPropagation()
+            onViewReadReceipts()
+          }}
+        >
+          {parts.readBadge ? <span className="tg-bubble__read-count">{parts.readBadge}</span> : null}
+          <DeliveryIcon delivery={parts.delivery} />
+        </button>
       ) : (
         <span className="tg-bubble__delivery" data-delivery={parts.delivery}>
+          {parts.readBadge ? <span className="tg-bubble__read-count">{parts.readBadge}</span> : null}
           <DeliveryIcon delivery={parts.delivery} />
         </span>
       )}
@@ -120,11 +153,13 @@ export function MessageMeta({
   overlay,
   dateTime,
   onRetry,
+  onViewReadReceipts,
 }: {
   parts: MetaParts
   overlay: boolean
   dateTime: string
   onRetry?: (() => void) | undefined
+  onViewReadReceipts?: (() => void) | undefined
 }) {
   return (
     <span
@@ -134,7 +169,7 @@ export function MessageMeta({
       aria-label={parts.label}
       title={dateTime}
     >
-      <MetaInner parts={parts} visible onRetry={onRetry} />
+      <MetaInner parts={parts} visible onRetry={onRetry} onViewReadReceipts={onViewReadReceipts} />
     </span>
   )
 }

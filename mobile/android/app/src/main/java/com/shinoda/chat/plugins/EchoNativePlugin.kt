@@ -1,9 +1,13 @@
 package com.shinoda.chat.plugins
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -15,6 +19,9 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.shinoda.chat.MainActivity
+import com.shinoda.chat.push.BackgroundPushConfig
+import com.shinoda.chat.push.BackgroundPushPrefs
+import com.shinoda.chat.push.EchoBackgroundPushService
 import java.util.concurrent.Executors
 
 @CapacitorPlugin(name = "EchoNative")
@@ -179,10 +186,9 @@ class EchoNativePlugin : Plugin() {
 
     @PluginMethod
     fun setBadgeCount(call: PluginCall) {
-        val count = call.getInt("count") ?: 0
-        if (count <= 0) {
-            NotificationHelper.clearNotifications(context, null)
-        }
+        // Do NOT cancelAll() notifications when unread count reaches 0: while backgrounded
+        // on an open chat, /ws/account can emit unread_count=0 right as a push arrives.
+        // Individual chat notifications are cleared explicitly via clearChatNotifications(tag).
         call.resolve()
     }
 
@@ -190,6 +196,75 @@ class EchoNativePlugin : Plugin() {
     fun clearChatNotifications(call: PluginCall) {
         NotificationHelper.clearNotifications(context, call.getString("tag"))
         call.resolve()
+    }
+
+    @PluginMethod
+    fun showStrongNotification(call: PluginCall) {
+        val title = call.getString("title") ?: "Echo Chat"
+        val body = call.getString("body") ?: "收到一条新消息"
+        val url = call.getString("url") ?: "/"
+        val tag = call.getString("tag")
+        val messageId = call.getString("messageId")
+        val silent = call.getBoolean("silent") ?: false
+        val shown = NotificationHelper.showStrongMessageNotification(
+            context = context,
+            title = title,
+            body = body,
+            url = url,
+            tag = tag,
+            messageId = messageId,
+            silent = silent,
+        )
+        call.resolve(JSObject().put("shown", shown))
+    }
+
+    @PluginMethod
+    fun syncBackgroundPush(call: PluginCall) {
+        val cfg = BackgroundPushConfig(
+            enabled = call.getBoolean("enabled") ?: false,
+            apiBaseUrl = call.getString("apiBaseUrl") ?: "",
+            authToken = call.getString("authToken") ?: "",
+            userId = call.getString("userId") ?: "",
+            detailLevel = call.getString("detailLevel") ?: "full",
+            activeChatId = call.getString("activeChatId") ?: "",
+        )
+        BackgroundPushPrefs.save(context, cfg)
+        if (cfg.enabled && cfg.authToken.isNotBlank() && cfg.apiBaseUrl.isNotBlank()) {
+            EchoBackgroundPushService.ensureRunning(context)
+        } else {
+            EchoBackgroundPushService.stop(context)
+        }
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun syncNativeTheme(call: PluginCall) {
+        val bg = call.getString("bg") ?: "#FFFFFF"
+        val isDark = call.getBoolean("isDark") ?: false
+        activity.runOnUiThread {
+            (activity as? MainActivity)?.syncWindowTheme(bg, isDark)
+            call.resolve()
+        }
+    }
+
+    @PluginMethod
+    fun requestBatteryOptimizationExemption(call: PluginCall) {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val ignoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && pm != null) {
+            pm.isIgnoringBatteryOptimizations(context.packageName)
+        } else {
+            true
+        }
+        if (!ignoring && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                }
+                activity.startActivity(intent)
+            } catch (_: Exception) {
+            }
+        }
+        call.resolve(JSObject().put("ignoring", ignoring))
     }
 
     @PluginMethod

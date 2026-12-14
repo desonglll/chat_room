@@ -49,6 +49,10 @@ pub(super) fn apply(config: &mut AppConfig, value: &mut impl FnMut(&str) -> Opti
         &mut web_push.fcm.private_key,
         value("CHAT_ROOM_FCM_PRIVATE_KEY"),
     );
+    set_string(
+        &mut web_push.fcm.proxy_url,
+        value("CHAT_ROOM_FCM_PROXY").or_else(|| value("HTTPS_PROXY")),
+    );
     // Native iOS APNs HTTP/2
     set_parsed(&mut web_push.apns.enabled, value("CHAT_ROOM_APNS_ENABLED"));
     set_string(&mut web_push.apns.team_id, value("CHAT_ROOM_APNS_TEAM_ID"));

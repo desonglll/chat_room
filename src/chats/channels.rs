@@ -190,9 +190,9 @@ impl AppState {
         room_id: Uuid,
         user_id: Uuid,
     ) -> Result<Vec<ReadReceipt>, sqlx::Error> {
-        let row: Option<(Uuid, String, Uuid)> = with_pool!(self, |pool| {
+        let row: Option<(Uuid, String, Uuid, chrono::DateTime<chrono::Utc>)> = with_pool!(self, |pool| {
             sqlx::query_as(
-                "SELECT chat_reads.user_id, users.username, chat_reads.message_id \
+                "SELECT chat_reads.user_id, users.username, chat_reads.message_id, chat_reads.read_at \
                  FROM chat_reads JOIN users ON users.id = chat_reads.user_id \
                  WHERE chat_reads.room_id = $1 AND chat_reads.user_id = $2",
             )
@@ -202,10 +202,11 @@ impl AppState {
             .await
         })?;
         Ok(row
-            .map(|(user_id, username, message_id)| ReadReceipt {
+            .map(|(user_id, username, message_id, read_at)| ReadReceipt {
                 user_id,
                 username,
                 message_id,
+                read_at: Some(read_at),
             })
             .into_iter()
             .collect())

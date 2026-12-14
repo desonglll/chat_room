@@ -24,6 +24,8 @@ import { ComposerRightSlot } from './ComposerRightSlot'
 import type { ComposerSessionApi } from './composerController'
 import { handleComposerPaste, isTouchPhoneDevice } from './composerPaste'
 import { isNativeApp } from '../../app/native/detect'
+import { supportsNativeComposer } from '../../app/native/nativeComposer'
+import { NativeComposerHost } from './NativeComposerDock'
 import { SmileGlyph } from './icons'
 import { ComposerOverlays, ComposerPendingDialog } from './ComposerOverlays'
 import { useComposerController } from './useComposerController'
@@ -37,7 +39,6 @@ import { lastOwnMessageId, replyableIds } from './composerTimeline'
 
 const ScheduledEntry = lazy(() => import('./ScheduledEntry').then((m) => ({ default: m.ScheduledEntry })))
 const DropZone = lazy(() => import('./DropZone').then((m) => ({ default: m.DropZone })))
-const NativeComposerHost = lazy(() => import('./NativeComposerDock').then((m) => ({ default: m.NativeComposerHost })))
 
 export interface ComposerProps {
   chatId: string
@@ -76,7 +77,7 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
   const emojiRef = useRef<HTMLButtonElement>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [linkSeq, setLinkSeq] = useState(0)
-  const [nativeActive, setNativeActive] = useState(false)
+  const [nativeActive, setNativeActive] = useState(() => supportsNativeComposer())
   const mentionListId = useId()
   const pending = usePendingBatch(chatId, controller, replyTo)
 
@@ -188,33 +189,31 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
   ].filter((msg): msg is string => Boolean(msg))
 
   const nativeHost = isNativeApp() ? (
-    <Suspense fallback={null}>
-      <NativeComposerHost
-        rootRef={rootRef}
-        chatId={chatId}
-        text={text}
-        placeholder={placeholder}
-        bar={bar}
-        canSend={canSend}
-        canEdit={canEdit ?? canSend}
-        overLimit={overLimit}
-        charCounter={counterCopy}
-        hasPendingFiles={pending.batch.items.length > 0}
-        mentionListId={mentionListId}
-        input={input}
-        onFiles={addFiles}
-        emojiOpen={emojiOpen}
-        onToggleEmoji={() => setEmojiOpen((open) => !open)}
-        onCloseEmoji={() => setEmojiOpen(false)}
-        onSend={submit}
-        onSendSticker={sendSticker}
-        onCancelBar={() => controller.cancel()}
-        onJumpTo={(messageId) => void jumpInChat(chatId, messageId)}
-        controller={controller}
-        notices={notices}
-        onActiveChange={setNativeActive}
-      />
-    </Suspense>
+    <NativeComposerHost
+      rootRef={rootRef}
+      chatId={chatId}
+      text={text}
+      placeholder={placeholder}
+      bar={bar}
+      canSend={canSend}
+      canEdit={canEdit ?? canSend}
+      overLimit={overLimit}
+      charCounter={counterCopy}
+      hasPendingFiles={pending.batch.items.length > 0}
+      mentionListId={mentionListId}
+      input={input}
+      onFiles={addFiles}
+      emojiOpen={emojiOpen}
+      onToggleEmoji={() => setEmojiOpen((open) => !open)}
+      onCloseEmoji={() => setEmojiOpen(false)}
+      onSend={submit}
+      onSendSticker={sendSticker}
+      onCancelBar={() => controller.cancel()}
+      onJumpTo={(messageId) => void jumpInChat(chatId, messageId)}
+      controller={controller}
+      notices={notices}
+      onActiveChange={setNativeActive}
+    />
   ) : null
 
   if (nativeActive) return nativeHost

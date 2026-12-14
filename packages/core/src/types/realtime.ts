@@ -207,7 +207,7 @@ export type ServerFrame =
   | { type: 'auth_fail'; reason: string }
   | { type: 'history_complete' }
   | BroadcastFrame
-  | { type: 'read_receipt'; user_id: string; username: string; message_id: string }
+  | { type: 'read_receipt'; user_id: string; username: string; message_id: string; read_at?: string }
   | { type: 'message_recalled'; message_id: string; recalled_at: string }
   /** TG-405: removed for everyone (auto-delete); no placeholder, the rows disappear. */
   | { type: 'messages_deleted'; message_ids: string[] }

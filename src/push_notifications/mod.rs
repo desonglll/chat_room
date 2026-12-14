@@ -10,6 +10,7 @@ use crate::state::AppState;
 pub mod config;
 pub mod delivery;
 pub mod handlers;
+mod fcm_sender;
 mod jwt;
 mod message_jobs;
 mod models;

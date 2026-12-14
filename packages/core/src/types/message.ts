@@ -118,6 +118,23 @@ export interface ReadReceipt {
   user_id: string
   username: string
   message_id: string
+  read_at?: string | undefined
+}
+
+export interface MessageReaderEntry {
+  user_id: string
+  username: string
+  display_name: string
+  avatar_emoji: string
+  read_at?: string | undefined
+}
+
+export interface MessageReadDetails {
+  message_id: string
+  total_recipients: number
+  read_count: number
+  read_by: MessageReaderEntry[]
+  unread_by: MessageReaderEntry[]
 }
 
 /** TG-407: a location message's place. `live_until` is present on live locations. */

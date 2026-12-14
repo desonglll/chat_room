@@ -4,7 +4,7 @@
  * action bound, and TG-104's composer — or the selection bar while messages are selected.
  * `?message=<id>` deep-links into history through the list's jump-to-message.
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import {
   authStore,
@@ -47,6 +47,7 @@ import { pinMessage } from './pinMessage'
 import { PinnedBar } from './pinned/PinnedBar'
 import { pinnedStore, refreshPins, selectPins } from './pinned/pinnedStore'
 import { unpinMessage } from './pinned/pinnedApi'
+import { ReadReceiptsSheet } from './ReadReceiptsSheet'
 import { SelectionBar } from './SelectionBar'
 import { useChatSession } from './useChatSession'
 import { useMessageSelection } from './useMessageSelection'
@@ -76,6 +77,7 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
   const searchOpen = useStore(inChatSearchStore, (state) => state.openChatId === chatId)
   const presence = useStore(presenceStore, selectPresence(chatId))
   const currentUserId = useStore(authStore, (state) => state.session?.user.id ?? '')
+  const [readReceiptsMessageId, setReadReceiptsMessageId] = useState<string | null>(null)
   const slowMode = useSlowMode(chatId, currentUserId)
   const navigate = useNavigate()
   const session = useChatSession(chatId, { topic: topic?.mode ?? null, onFrame: topic?.onFrame })
@@ -84,6 +86,7 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
   const { selected, toggle: toggleSelected, clear: clearSelection } = selection
 
   useEffect(() => {
+    setReadReceiptsMessageId(null)
     uiStore.getState().setActiveChat(chatId)
     return () => uiStore.getState().setActiveChat('')
   }, [chatId])
@@ -104,6 +107,18 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
   // Primitive selections: the pane re-renders when the read tick or the delete permission
   // changes, not on every message frame (the list subscribes to the timeline itself).
   const peerReadAt = useStore(messageStore, (state) => peerReadThrough(selectTimeline(chatId)(state), currentUserId))
+  const readCursorSignature = useStore(messageStore, (state) => {
+    const cursors = selectTimeline(chatId)(state).readCursors
+    return Object.entries(cursors)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([u, m]) => `${u}:${m}`)
+      .join('|')
+  })
+  const participantIds = useMemo(
+    () => presence.participants.map((member) => member.user_id),
+    [presence.participants],
+  )
+  const canViewReadReceipts = chatType !== 'channel'
   // TG-202: in a channel only `message.post` holders get the composer.
   const canPublish = useChannelPublisher(chatAdminApi, chat)
   const selectionMode = selected.size > 0
@@ -113,8 +128,6 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
       selectionMode && canDeleteAll(selectTimeline(chatId)(state).messages, selected, currentUserId, canDeleteAny),
   )
 
-  const pins = useStore(pinnedStore, selectPins(chatId))
-  const pinnedIds = useMemo(() => new Set(pins.map((pin) => pin.messageId)), [pins])
   const deps = useMemo<ChatRenderOptions['deps']>(
     () => ({
       chatId,
@@ -134,7 +147,7 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
             showToast(t('w.ux.pinnedToast'), 'success')
           })
           .catch(() => showToast(t('w.ux.actionFailed'), 'error')),
-      pinnedIds,
+      isPinned: (messageId) => selectPins(chatId)(pinnedStore.getState()).some((pin) => pin.messageId === messageId),
       unpin: (messageId) =>
         void unpinMessage(apiClient, selectToken(authStore.getState()), chatId, messageId)
           .then(() => {
@@ -142,6 +155,7 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
             showToast(t('w.ux.unpinnedToast'), 'info')
           })
           .catch(() => showToast(t('w.ux.actionFailed'), 'error')),
+      ...(canViewReadReceipts ? { viewReadReceipts: (messageId: string) => setReadReceiptsMessageId(messageId) } : {}),
       copy: (text) =>
         void copyText(text).then(
           () => showToast(t('w.ux.copied'), 'success'),
@@ -178,17 +192,25 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
       currentUserId,
       canPin,
       canDeleteAny,
+      canViewReadReceipts,
       sendFrame,
       toggleSelected,
       navigate,
-      pinnedIds,
       retryMessage,
       dismissFailed,
     ],
   )
   const renderMessage = useMemo(
-    () => createChatRenderer({ deps, peerReadAt, selectionMode, groupIdentity }),
-    [deps, peerReadAt, selectionMode, groupIdentity],
+    () =>
+      createChatRenderer({
+        deps,
+        peerReadAt,
+        readCursorSignature,
+        participantIds,
+        selectionMode,
+        groupIdentity,
+      }),
+    [deps, peerReadAt, readCursorSignature, participantIds, selectionMode, groupIdentity],
   )
 
   // Chronological, like Telegram forwards them — not click order.
@@ -300,6 +322,11 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
           />
         </>
       )}
+      <ReadReceiptsSheet
+        chatId={chatId}
+        messageId={readReceiptsMessageId}
+        onClose={() => setReadReceiptsMessageId(null)}
+      />
     </div>
   )
 }

@@ -12,13 +12,18 @@ final class ChatViewModel {
 
     var messages: [ChatMessage] = []
     var pins: [ChatPin] = []
+    var pinnedMessageIds: Set<String> = []
     var activePinIndex: Int = 0
     var members: [ChatMember] = []
     var participants: [ChatMember] = []
     var readReceipts: [String: String] = [:] // userId -> lastReadMessageId
+    var readTimestamps: [String: String] = [:] // userId -> ISO read_at
     var lockStatus: GroupLockStatus?
 
-    var connectionState: SocketConnectionState = .idle
+    var connectionState: SocketConnectionState = .idle {
+        didSet { updateConnectingIndicatorDebounce() }
+    }
+    var showConnectingIndicator = false
     var isLoadingInitial = true
     var hasCompletedInitialLoad = false
     var isLoadingOlder = false
@@ -28,7 +33,7 @@ final class ChatViewModel {
     var draftText: String = "" {
         didSet {
             if editingTarget == nil {
-                appState.setDraft(draftText, for: roomId)
+                scheduleDraftPersist(draftText)
             }
         }
     }
@@ -53,17 +58,23 @@ final class ChatViewModel {
     private var isStarted = false
     private var isReplayingHistory = false
     private var replayBuffer: [ChatMessage] = []
+    private var draftSaveTask: Task<Void, Never>?
+    private var connectingDebounceTask: Task<Void, Never>?
+    private var hasLoadedPinsOnce = false
 
     init(roomId: String, appState: AppState = .shared) {
         self.roomId = roomId
         self.appState = appState
         self.draftText = appState.draftsByRoomId[roomId] ?? ""
-        if let cached = appState.cachedMessagesByRoomId[roomId], !cached.isEmpty {
+        let cached = appState.loadCachedMessages(for: roomId)
+        if !cached.isEmpty {
             self.messages = cached
             self.isLoadingInitial = false
         }
         if let cachedPins = appState.cachedPinsByRoomId[roomId] {
             self.pins = cachedPins
+            self.pinnedMessageIds = Set(cachedPins.map(\.message.id))
+            self.hasLoadedPinsOnce = true
         }
         self.socket.onStateChange = { [weak self] state in
             self?.connectionState = state
@@ -99,15 +110,21 @@ final class ChatViewModel {
     }
 
     var canLockGroup: Bool {
-        !isDirect && (lockStatus?.canLock ?? false)
+        guard !isDirect else { return false }
+        if let lockStatus { return lockStatus.canLock }
+        let role = chat?.membershipRole ?? conversation?.group?.membershipRole
+        return role == "owner" || role == "admin"
     }
 
     var canUnlockGroup: Bool {
-        !isDirect && (lockStatus?.canUnlock ?? false)
+        guard !isDirect else { return false }
+        if let lockStatus { return lockStatus.canUnlock }
+        let role = chat?.membershipRole ?? conversation?.group?.membershipRole
+        return isLocked && role == "owner"
     }
 
     var isConnecting: Bool {
-        connectionState == .connecting || connectionState == .reconnecting
+        showConnectingIndicator
     }
 
     var currentPin: ChatPin? {
@@ -130,9 +147,9 @@ final class ChatViewModel {
             return "群组已锁定"
         }
         switch connectionState {
-        case .connecting:
+        case .connecting where showConnectingIndicator:
             return "连接中…"
-        case .reconnecting:
+        case .reconnecting where showConnectingIndicator:
             return "正在重新连接…"
         case .failed:
             return "连接断开"
@@ -187,6 +204,11 @@ final class ChatViewModel {
 
     func stop() {
         isStarted = false
+        draftSaveTask?.cancel()
+        connectingDebounceTask?.cancel()
+        if editingTarget == nil {
+            appState.setDraft(draftText, for: roomId)
+        }
         socket.disconnect()
         for t in typingTimers.values { t.cancel() }
         typingTimers.removeAll()
@@ -194,6 +216,30 @@ final class ChatViewModel {
             appState.activeChatId = nil
         }
         VoiceManager.shared.stopPlayback()
+    }
+
+    private func scheduleDraftPersist(_ text: String) {
+        draftSaveTask?.cancel()
+        draftSaveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self, !Task.isCancelled else { return }
+            self.appState.setDraft(text, for: self.roomId)
+        }
+    }
+
+    private func updateConnectingIndicatorDebounce() {
+        connectingDebounceTask?.cancel()
+        if connectionState == .connecting || connectionState == .reconnecting {
+            connectingDebounceTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(700))
+                guard let self, !Task.isCancelled else { return }
+                if self.connectionState == .connecting || self.connectionState == .reconnecting {
+                    self.showConnectingIndicator = true
+                }
+            }
+        } else {
+            showConnectingIndicator = false
+        }
     }
 
     func loadInitialHistory() async {
@@ -255,9 +301,11 @@ final class ChatViewModel {
     func refreshPins() async {
         if let loaded = try? await appState.api.listPins(token: appState.token, chatId: roomId) {
             var tx = Transaction()
-            tx.disablesAnimations = !hasCompletedInitialLoad
+            tx.disablesAnimations = !hasLoadedPinsOnce
             withTransaction(tx) {
                 pins = loaded
+                pinnedMessageIds = Set(loaded.map(\.message.id))
+                hasLoadedPinsOnce = true
                 if activePinIndex >= pins.count { activePinIndex = 0 }
             }
             appState.cachedPinsByRoomId[roomId] = loaded
@@ -266,7 +314,7 @@ final class ChatViewModel {
 
     private func persistRoomCache() {
         let persisted = messages.filter { $0.deliveryState != .sending && $0.deliveryState != .failed }
-        appState.cachedMessagesByRoomId[roomId] = Array(persisted.suffix(50))
+        appState.saveCachedMessages(persisted, for: roomId)
     }
 
     func cyclePinAndReturnTargetId() -> String? {
@@ -667,15 +715,38 @@ final class ChatViewModel {
         return ensureMessageLoadedForJump(searchResults[activeSearchIndex])
     }
 
-    func isMessageReadByPeer(_ message: ChatMessage) -> Bool {
-        guard let myId = appState.currentUser?.id, message.senderId == myId else { return false }
-        guard let msgIndex = messages.firstIndex(where: { $0.id == message.id }) else { return false }
+    func readSummary(for message: ChatMessage, at index: Int, indexById: [String: Int]) -> MessageReadSummary? {
+        guard let myId = appState.currentUser?.id,
+              message.senderId == myId,
+              message.deliveryState != .sending,
+              message.deliveryState != .failed else { return nil }
+        let totalFromParticipants = participants.filter { $0.userId != myId }.count
+        let total = max(totalFromParticipants, isDirect ? 1 : max(0, (chat?.memberCount ?? 1) - 1))
+        var count = 0
         for (uid, readMsgId) in readReceipts where uid != myId {
-            if let readIdx = messages.firstIndex(where: { $0.id == readMsgId }), readIdx >= msgIndex {
-                return true
+            if let readIdx = indexById[readMsgId], readIdx >= index {
+                count += 1
             }
         }
-        return false
+        return MessageReadSummary(readCount: min(count, max(total, count)), totalRecipients: max(total, count))
+    }
+
+    func messageIndexMap() -> [String: Int] {
+        var map: [String: Int] = [:]
+        map.reserveCapacity(messages.count)
+        for (idx, msg) in messages.enumerated() {
+            map[msg.id] = idx
+        }
+        return map
+    }
+
+    func fetchReadReceipts(for messageId: String) async throws -> MessageReadDetails {
+        try await appState.api.getMessageReadReceipts(token: appState.token, chatId: roomId, messageId: messageId)
+    }
+
+    func markLatestReadIfAtBottom() {
+        guard !isScrolledUp else { return }
+        sendReadReceiptForLatest()
     }
 
     // MARK: - Private WS Handlers
@@ -685,11 +756,14 @@ final class ChatViewModel {
         case let .authOK(_, members, participants, receipts, statuses):
             self.members = members
             self.participants = participants
-            for r in receipts { readReceipts[r.userId] = r.messageId }
+            for r in receipts {
+                readReceipts[r.userId] = r.messageId
+                if let readAt = r.readAt { readTimestamps[r.userId] = readAt }
+            }
             for s in statuses { appState.userStatuses[s.userId] = s.status }
             isReplayingHistory = true
             replayBuffer.removeAll(keepingCapacity: true)
-            sendReadReceiptForLatest()
+            if !isScrolledUp { sendReadReceiptForLatest() }
 
         case let .authFail(reason):
             isReplayingHistory = false
@@ -710,7 +784,7 @@ final class ChatViewModel {
                 }
                 persistRoomCache()
             }
-            sendReadReceiptForLatest()
+            if !isScrolledUp { sendReadReceiptForLatest() }
 
         case let .broadcast(b):
             let msg = b.toMessage(roomId: roomId)
@@ -725,12 +799,14 @@ final class ChatViewModel {
             if msg.senderId != appState.currentUser?.id {
                 if isNew && isScrolledUp {
                     unreadWhileScrolledUp += 1
+                } else if !isScrolledUp {
+                    sendReadReceipt(messageId: msg.id)
                 }
-                sendReadReceipt(messageId: msg.id)
             }
 
-        case let .readReceipt(userId, _, messageId):
+        case let .readReceipt(userId, _, messageId, readAt):
             readReceipts[userId] = messageId
+            if let readAt { readTimestamps[userId] = readAt }
 
         case let .messageRecalled(messageId, recalledAt):
             if let idx = messages.firstIndex(where: { $0.id == messageId }) {

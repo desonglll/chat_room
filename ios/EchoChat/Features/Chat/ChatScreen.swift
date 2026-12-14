@@ -18,9 +18,12 @@ struct ChatScreen: View {
     @State private var activeGallery: PhotoGallerySelection?
     @State private var forwardingMessage: ChatMessage?
     @State private var failedActionMessage: ChatMessage?
+    @State private var readReceiptsMessage: ChatMessage?
     @State private var downloadedShareFile: DownloadedFileWrapper?
     @State private var pendingJumpMessageId: String?
-    @FocusState private var isComposerFocused: Bool
+    @State private var isComposerFocused = false
+    @State private var keyboard = KeyboardSyncObserver()
+    @State private var paginationArmed = false
 
     init(roomId: String) {
         self.roomId = roomId
@@ -35,22 +38,30 @@ struct ChatScreen: View {
                 lockedOverlay
             } else {
                 VStack(spacing: 0) {
-                    if viewModel.isSearchPresented {
-                        searchBarOverlay
+                    ZStack(alignment: .top) {
+                        chatTimeline
+
+                        VStack(spacing: 0) {
+                            if viewModel.isSearchPresented {
+                                searchBarOverlay
+                            }
+                            if let pin = viewModel.currentPin {
+                                pinnedBanner(pin)
+                            }
+                        }
                     }
-                    if let pin = viewModel.currentPin {
-                        pinnedBanner(pin)
-                    }
-                    chatTimeline
+
                     NativeChatComposer(
                         viewModel: viewModel,
                         accentColor: appState.accent.color,
-                        isInputFocused: $isComposerFocused
+                        isInputFocused: $isComposerFocused,
+                        keyboardHeightHint: keyboard.lastKeyboardHeight
                     )
                 }
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -133,6 +144,13 @@ struct ChatScreen: View {
         .sheet(item: $forwardingMessage) { msg in
             ForwardSheet(message: msg)
         }
+        .sheet(item: $readReceiptsMessage) { msg in
+            ReadReceiptsSheet(
+                viewModel: viewModel,
+                message: msg,
+                accentColor: appState.accent.color
+            )
+        }
         .sheet(item: $downloadedShareFile) { file in
             ActivityShareSheet(items: [file.url])
                 .ignoresSafeArea()
@@ -172,8 +190,10 @@ struct ChatScreen: View {
         ScrollViewReader { proxy in
             ZStack(alignment: .bottomTrailing) {
                 ScrollView {
+                    let topOverlayReserve: CGFloat = (viewModel.isSearchPresented ? 52 : 0) + (viewModel.currentPin != nil ? 46 : 0)
+                    let indexById = viewModel.messageIndexMap()
                     LazyVStack(spacing: 3) {
-                        if viewModel.hasMoreHistory && viewModel.hasCompletedInitialLoad && !viewModel.messages.isEmpty {
+                        if viewModel.hasMoreHistory && paginationArmed && !viewModel.messages.isEmpty {
                             HStack(spacing: 8) {
                                 if viewModel.isLoadingOlder {
                                     ProgressView()
@@ -235,8 +255,8 @@ struct ChatScreen: View {
                                     isGroup: !viewModel.isDirect,
                                     showSenderHeader: !samePrevSender,
                                     showTail: !sameNextSender,
-                                    isReadByPeer: viewModel.isMessageReadByPeer(msg),
-                                    isPinned: viewModel.pins.contains(where: { $0.message.id == msg.id }),
+                                    readSummary: viewModel.readSummary(for: msg, at: index, indexById: indexById),
+                                    isPinned: viewModel.pinnedMessageIds.contains(msg.id),
                                     isHighlighted: viewModel.highlightedMessageId == msg.id,
                                     currentUserId: appState.currentUser?.id ?? "",
                                     accentColor: appState.accent.color,
@@ -255,6 +275,9 @@ struct ChatScreen: View {
                                     onForward: { forwardingMessage = msg },
                                     onSaveFavorite: { Task { await viewModel.saveToFavorites(msg) } },
                                     onTogglePin: { Task { await viewModel.togglePin(msg) } },
+                                    onViewReadReceipts: {
+                                        readReceiptsMessage = msg
+                                    },
                                     onReact: { emoji in viewModel.toggleReaction(emoji, on: msg) },
                                     onTapFailed: { failedActionMessage = msg },
                                     onPlayVoice: { viewModel.markVoiceListened(msg) },
@@ -271,7 +294,7 @@ struct ChatScreen: View {
                                 .id(msg.id)
                                 .padding(.top, samePrevSender ? 1 : 6)
                                 .onAppear {
-                                    if index <= 4 && viewModel.hasCompletedInitialLoad && viewModel.hasMoreHistory && !viewModel.isLoadingOlder {
+                                    if index <= 4 && paginationArmed && viewModel.hasMoreHistory && !viewModel.isLoadingOlder {
                                         Task { await loadOlderPreservingScroll(proxy: proxy) }
                                     }
                                 }
@@ -294,14 +317,15 @@ struct ChatScreen: View {
                             .onAppear {
                                 viewModel.isScrolledUp = false
                                 viewModel.unreadWhileScrolledUp = 0
+                                viewModel.markLatestReadIfAtBottom()
                             }
                             .onDisappear {
-                                if viewModel.hasCompletedInitialLoad {
+                                if paginationArmed && !keyboard.isTransitioning {
                                     viewModel.isScrolledUp = true
                                 }
                             }
                     }
-                    .padding(.top, 6)
+                    .padding(.top, 6 + topOverlayReserve)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .defaultScrollAnchor(.bottom)
@@ -314,12 +338,18 @@ struct ChatScreen: View {
                     }
                 }
                 .onChange(of: viewModel.hasCompletedInitialLoad) { _, completed in
-                    if completed && !viewModel.isScrolledUp && !viewModel.messages.isEmpty {
-                        snapToBottomWithoutAnimation(proxy: proxy)
+                    if completed {
+                        if !viewModel.isScrolledUp && !viewModel.messages.isEmpty {
+                            snapToBottomWithoutAnimation(proxy: proxy)
+                        }
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(320))
+                            paginationArmed = true
+                        }
                     }
                 }
                 .onChange(of: viewModel.messages.last?.id) { _, lastId in
-                    guard lastId != nil, viewModel.hasCompletedInitialLoad else { return }
+                    guard lastId != nil, paginationArmed else { return }
                     if !viewModel.isScrolledUp || viewModel.messages.last?.senderId == appState.currentUser?.id {
                         withAnimation(.spring(response: 0.26, dampingFraction: 0.9)) {
                             proxy.scrollTo("bottom-anchor", anchor: .bottom)
@@ -331,12 +361,10 @@ struct ChatScreen: View {
                     pendingJumpMessageId = nil
                     scrollToMessage(targetId, proxy: proxy)
                 }
-                .onChange(of: isComposerFocused) { _, focused in
-                    if focused && !viewModel.isScrolledUp {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                            withAnimation(.easeOut(duration: 0.22)) {
-                                proxy.scrollTo("bottom-anchor", anchor: .bottom)
-                            }
+                .onChange(of: keyboard.currentHeight) { _, newHeight in
+                    if newHeight > 0 && !viewModel.isScrolledUp {
+                        withAnimation(.easeOut(duration: keyboard.animationDuration)) {
+                            proxy.scrollTo("bottom-anchor", anchor: .bottom)
                         }
                     }
                 }

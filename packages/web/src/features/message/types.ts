@@ -47,6 +47,8 @@ export interface MessageActions {
   onRetry?: (() => void) | undefined
   /** Remove a failed optimistic message from the timeline. */
   onDismissFailed?: (() => void) | undefined
+  /** Open per-message read/unread member breakdown. */
+  onViewReadReceipts?: (() => void) | undefined
 }
 
 /**
@@ -63,6 +65,8 @@ export interface MessageBubbleProps {
   /** Viewer id, so a reaction chip the viewer chose renders as chosen. */
   viewerId?: string | undefined
   delivery?: DeliveryStatus | undefined
+  /** Live read progress summary for outgoing group messages (e.g. 2/4). */
+  readSummary?: { readCount: number; totalRecipients: number } | undefined
   /** The list is in selection mode: every row shows a checkbox and a click selects. */
   selectionMode?: boolean | undefined
   /**

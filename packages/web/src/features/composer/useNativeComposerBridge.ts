@@ -7,14 +7,13 @@
  * - Restores immediately when overlays close and cleans up cleanly on unmount.
  * - Implements Telegram's tap-chat-to-dismiss-keyboard gesture cleanly.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ComposerBar as ComposerBarState, TextSelection } from '@tg/core'
 import { uiStore } from '@tg/core'
 import { useStore } from 'zustand/react'
 import {
   blurNativeComposer,
   configureNativeComposer,
-  focusNativeComposer,
   hideNativeComposer,
   readNativeComposerTheme,
   subscribeNativeComposerEvents,
@@ -80,6 +79,10 @@ export function useNativeComposerBridge(options: NativeComposerBridgeOptions): N
 
   const callbacksRef = useRef(options)
   callbacksRef.current = options
+  const lastNativeTextRef = useRef<string | null>(null)
+  const lastConfigSigRef = useRef('')
+
+  const theme = useMemo(() => (supported ? readNativeComposerTheme() : undefined), [supported, themeTick])
 
   // Observe modal / media-viewer overlays so the native composer yields immediately.
   useEffect(() => {
@@ -97,12 +100,14 @@ export function useNativeComposerBridge(options: NativeComposerBridgeOptions): N
   }, [supported])
 
   // Re-sync native palette whenever Day/Night or accent theme changes.
+  // Never observe `style` here: keyboard height CSS vars mutate `documentElement.style`
+  // and observing `style` caused a per-frame bridge feedback loop during IME animation.
   useEffect(() => {
     if (!supported || typeof document === 'undefined') return
     const observer = new MutationObserver(() => setThemeTick((tick) => tick + 1))
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-tg-theme', 'data-tg-accent', 'style'],
+      attributeFilter: ['data-tg-theme', 'data-tg-accent'],
     })
     return () => observer.disconnect()
   }, [supported])
@@ -113,22 +118,19 @@ export function useNativeComposerBridge(options: NativeComposerBridgeOptions): N
     let wasKeyboardOpen = false
     return subscribeNativeComposerEvents({
       onTextChange: ({ text, selectionStart, selectionEnd }) => {
+        lastNativeTextRef.current = text
         callbacksRef.current.onTextChange(text, { start: selectionStart, end: selectionEnd })
       },
       onSend: () => {
+        lastNativeTextRef.current = ''
         callbacksRef.current.onSend()
       },
       onAction: ({ action }: { action: NativeComposerAction }) => {
         const cur = callbacksRef.current
         if (action === 'attach') setAttachSeq((seq) => seq + 1)
         else if (action === 'toggleEmoji') {
-          if (cur.emojiOpen) {
-            cur.onToggleEmoji()
-            void focusNativeComposer()
-          } else {
-            void blurNativeComposer()
-            cur.onToggleEmoji()
-          }
+          // Focus/blur handoff is owned natively by Kotlin/UIKit to keep height locked without bounce.
+          cur.onToggleEmoji()
         } else if (action === 'voice') setVoiceFallbackOpen(true)
         else if (action === 'barCancel') cur.onCancelBar()
         else if (action === 'sendMenu') setSendMenuOpen(true)
@@ -151,15 +153,35 @@ export function useNativeComposerBridge(options: NativeComposerBridgeOptions): N
   useEffect(() => {
     if (!supported) return
     if (!active) {
+      lastConfigSigRef.current = ''
       document.documentElement.removeAttribute('data-native-composer')
       void hideNativeComposer()
       return
     }
+    const isNativeEcho = lastNativeTextRef.current !== null && lastNativeTextRef.current === options.text
+    const sig = JSON.stringify([
+      options.chatId,
+      options.placeholder,
+      options.bar.kind,
+      barCopy.title,
+      barCopy.body,
+      options.canSend,
+      options.canEdit,
+      options.overLimit,
+      options.charCounter,
+      options.emojiOpen,
+      themeTick,
+    ])
+    // Skip redundant configureComposer round-trip on every single native keystroke when
+    // no non-text UI property (counter, mode, sendable, emoji, theme) changed.
+    if (isNativeEcho && sig === lastConfigSigRef.current) return
+    lastConfigSigRef.current = sig
+    if (!isNativeEcho) lastNativeTextRef.current = options.text
     document.documentElement.setAttribute('data-native-composer', 'true')
     void configureNativeComposer({
       visible: true,
       chatId: options.chatId,
-      text: options.text,
+      ...(isNativeEcho ? {} : { text: options.text }),
       placeholder: options.placeholder,
       mode: options.bar.kind,
       barTitle: barCopy.title,
@@ -170,7 +192,7 @@ export function useNativeComposerBridge(options: NativeComposerBridgeOptions): N
       charCounter: options.charCounter,
       emojiOpen: options.emojiOpen,
       attachEnabled: options.bar.kind !== 'edit',
-      theme: readNativeComposerTheme(),
+      ...(theme ? { theme } : {}),
     })
   }, [
     supported,
@@ -187,6 +209,7 @@ export function useNativeComposerBridge(options: NativeComposerBridgeOptions): N
     options.charCounter,
     options.emojiOpen,
     themeTick,
+    theme,
   ])
 
   // Always hide native composer cleanly when Composer unmounts (chat closed, locked, selection mode).

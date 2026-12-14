@@ -1,23 +1,6 @@
-/**
- * The one place a chat socket meets the stores (frozen interface §4). Framework-free:
- * every dependency is injected, so `chatSession.test.ts` drives the whole lifecycle —
- * connect, replay, live broadcast, reconnect catch-up, drafts — against a fake socket,
- * fake clock and fake APIs. M1 tasks extend the frame fan-out here rather than opening
- * second subscriptions elsewhere.
- */
 import { refreshPins } from './pinned/pinnedStore'
-import type { ChatDraft, CoreTimerHandle } from '@tg/core'
-import {
-  EMPTY_DRAFT,
-  TYPING_TTL_MS,
-  classifyMessageMotion,
-  createChatSocket,
-  createDraftSynchronizer,
-  createRandomUuid,
-  getChat,
-  listChatMessages,
-  storedMessageToBroadcast,
-} from '@tg/core'
+import type { ChatDraft, CoreTimerHandle, ServerFrame } from '@tg/core'
+import { EMPTY_DRAFT, TYPING_TTL_MS, classifyMessageMotion, createChatSocket, createDraftSynchronizer, createRandomUuid, getChat, listChatMessages, storedMessageToBroadcast } from '@tg/core'
 import { applyPollFrame } from '../poll/pollStore'
 import { applyViewsFrame } from '../channel/channelStore'
 import { applyLocationFrame } from '../location/liveLocationStore'
@@ -28,13 +11,7 @@ import { createOpeningSendQueue } from './openingSendQueue'
 import { applyLockSignal, createPendingOutbox, replyExtrasFrame } from './pendingOutbox'
 import { MAX_MESSAGE_CHARS } from './chatSessionTypes'
 
-export type {
-  ChatSession,
-  ChatSessionOptions,
-  ChatSessionStores,
-  ChatSessionTopicMode,
-  SendMessageOptions,
-} from './chatSessionTypes'
+export type { ChatSession, ChatSessionOptions, ChatSessionStores, ChatSessionTopicMode, SendMessageOptions } from './chatSessionTypes'
 export { MAX_MESSAGE_CHARS } from './chatSessionTypes'
 
 export function createChatSession(options: ChatSessionOptions): ChatSession {
@@ -47,6 +24,8 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
   let knownParticipants = -1
   let serverDraftMayExist = false
   let sendEpoch = 0
+  let replayingHistory = false
+  let replayBuffer: Array<Extract<ServerFrame, { type: 'broadcast' }>> = []
   const openingSends = createOpeningSendQueue()
   const outbox = createPendingOutbox(clock, (clientMessageId) =>
     stores.message.getState().markDelivery(chatId, clientMessageId, 'failed'),
@@ -147,11 +126,20 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
     start() {
       unsubscribers.push(
         socket.on('auth_ok', (frame) => {
+          replayingHistory = true
+          replayBuffer = []
           stores.presence.getState().applyAuthOk(chatId, frame)
           stores.message.getState().applyReadReceipts(chatId, frame.read_receipts)
           refreshDescriptor(frame.participants.length)
         }),
         socket.on('history_complete', () => {
+          replayingHistory = false
+          if (replayBuffer.length > 0) {
+            const batch = replayBuffer
+            replayBuffer = []
+            const acks = stores.message.getState().applyBroadcastBatch(chatId, batch, 'none')
+            for (const ack of acks) outbox.acknowledge(ack)
+          }
           const ready = () => {
             if (stopped) return
             stores.message.getState().setHistoryReady(chatId, true)
@@ -179,6 +167,10 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
         }),
         socket.on('broadcast', (frame) => {
           if (topic && !topic.accepts(frame)) return
+          if (replayingHistory) {
+            replayBuffer.push(frame)
+            return
+          }
           const ready = stores.message.getState().timelines[chatId]?.historyReady ?? false
           const motion = classifyMessageMotion(ready, frame.sender_id, currentUserId)
           const ack = stores.message.getState().applyBroadcast(chatId, frame, motion)
@@ -248,7 +240,9 @@ export function createChatSession(options: ChatSessionOptions): ChatSession {
         expiryTimer = null
       }
       socket.close()
-      stores.message.getState().clearChat(chatId)
+      // Keep the LRU-cached timeline warm in messageStore so re-entering a chat
+      // renders on frame 0 without a blank spinner flash. Only clear on lock/logout.
+      stores.message.getState().setHistoryReady(chatId, false)
     },
 
     sendMessage(text, options) {

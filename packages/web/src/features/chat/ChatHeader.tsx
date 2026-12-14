@@ -3,7 +3,7 @@
  * and TG-107's status line (typing / members / last seen) under the title, with the
  * connection-state copy taking its place while the socket is not online.
  */
-import { lazy, Suspense } from 'react'
+import { useEffect, useState } from 'react'
 import type { ChatSocketStatus } from '@tg/core'
 import { chatListStore, selectChatById, uiStore } from '@tg/core'
 import { Avatar, IconButton } from '@tg/ui'
@@ -12,10 +12,9 @@ import { ChannelSubtitle } from '../channel/ChannelSubtitle'
 import { EmojiStatus } from '../customEmoji/EmojiStatus'
 import { ChatHeaderStatus } from '../presence'
 import { MobileBackButton } from '../shell/MobileBackButton'
+import { GroupLockButton } from './GroupLockScreen'
 import { inChatSearchStore } from './inChatSearchStore'
 import { t } from '../../i18n/index'
-
-const GroupLockButton = lazy(() => import('./GroupLockScreen').then((m) => ({ default: m.GroupLockButton })))
 
 function HeaderSearchIcon() {
   return (
@@ -90,7 +89,18 @@ export function ChatHeader({
   const role = chat?.membership_role ?? row?.group?.membership_role
   const isGroup = row?.kind !== 'direct' && chat?.chat_type !== 'private'
   const canEmergencyLock = isGroup && !isLocked && (role === 'owner' || role === 'admin')
-  const connectionCopy = isLocked ? t('w.lock.screenTitle') : CONNECTION_COPY[connection]
+  // Debounce transient "connecting" indicator by 700ms so fast handshakes never flash the header.
+  const [showConnecting, setShowConnecting] = useState(false)
+  useEffect(() => {
+    if (connection !== 'connecting') {
+      setShowConnecting(false)
+      return
+    }
+    const timer = window.setTimeout(() => setShowConnecting(true), 700)
+    return () => window.clearTimeout(timer)
+  }, [connection, chatId])
+  const effectiveConnection = connection === 'connecting' && !showConnecting ? 'online' : connection
+  const connectionCopy = isLocked ? t('w.lock.screenTitle') : CONNECTION_COPY[effectiveConnection]
   const infoOpen = useStore(uiStore, (state) => state.activePanel === 'chatInfo')
 
   return (
@@ -142,11 +152,7 @@ export function ChatHeader({
             <HeaderSearchIcon />
           </IconButton>
         ) : null}
-        {canEmergencyLock ? (
-          <Suspense fallback={null}>
-            <GroupLockButton chatId={chatId} variant="icon" />
-          </Suspense>
-        ) : null}
+        {canEmergencyLock ? <GroupLockButton chatId={chatId} variant="icon" /> : null}
         <IconButton label={t('w.ux.toggleInfo')} variant="plain" onClick={() => toggleChatInfo()}>
           <HeaderInfoIcon />
         </IconButton>

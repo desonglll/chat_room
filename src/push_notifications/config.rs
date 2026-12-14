@@ -8,6 +8,8 @@ pub struct FcmPushConfig {
     pub client_email: String,
     /// Service account RSA private key PEM (literal newlines or `\n`-escaped).
     pub private_key: String,
+    /// Optional HTTP/HTTPS/SOCKS proxy URL for reaching Google OAuth2 / FCM APIs.
+    pub proxy_url: String,
 }
 
 impl FcmPushConfig {

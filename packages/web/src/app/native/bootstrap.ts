@@ -10,7 +10,7 @@ import { apiClient } from '../client'
 import { browserStorage } from '../platform'
 import { revalidateSession, SESSION_STORAGE_KEY } from '../session'
 import { getNativePlugin, nativePlatform } from './detect'
-import { getSecureItem, removeSecureItem, setSecureItem } from './echoNative'
+import { getSecureItem, removeSecureItem, setSecureItem, syncNativeWindowTheme } from './echoNative'
 import { subscribeNativeComposerEvents } from './nativeComposer'
 import { bindNativePushRouting } from './nativePush'
 import type {
@@ -54,15 +54,17 @@ function parseAppPath(rawUrl: string): string | null {
 }
 
 function syncStatusBar(): void {
-  const statusBar = getNativePlugin<CapacitorStatusBarPlugin>('StatusBar')
-  if (!statusBar) return
   const root = document.documentElement
   const isNight = root.getAttribute('data-tg-theme') === 'night'
+  const bg = getComputedStyle(root).getPropertyValue('--tg-bg').trim() || (isNight ? '#181818' : '#ffffff')
+  root.style.backgroundColor = bg
+  void syncNativeWindowTheme(bg, isNight)
+  const statusBar = getNativePlugin<CapacitorStatusBarPlugin>('StatusBar')
+  if (!statusBar) return
   // Style.Dark = light icons on dark bg; Style.Light = dark icons on light bg.
   void statusBar.setStyle({ style: isNight ? 'DARK' : 'LIGHT' }).catch(() => undefined)
   if (nativePlatform() === 'android') {
     void statusBar.setOverlaysWebView({ overlay: true }).catch(() => undefined)
-    const bg = getComputedStyle(root).getPropertyValue('--tg-bg').trim()
     if (bg) void statusBar.setBackgroundColor({ color: bg }).catch(() => undefined)
   }
 }
@@ -197,10 +199,12 @@ export function bootstrapNativeApp(deps: NativeBootstrapDeps): void {
   bindAppEvents(deps)
   bindNetwork()
   bindNativePushRouting(deps.navigate, deps.authStore)
-  // Hide native splash smoothly on the next paint after React mounts.
+  // Hide native splash smoothly only after React has painted two frames (prevents white/navy flash).
   requestAnimationFrame(() => {
-    void getNativePlugin<CapacitorSplashScreenPlugin>('SplashScreen')
-      ?.hide({ fadeOutDuration: 220 })
-      .catch(() => undefined)
+    requestAnimationFrame(() => {
+      void getNativePlugin<CapacitorSplashScreenPlugin>('SplashScreen')
+        ?.hide({ fadeOutDuration: 180 })
+        .catch(() => undefined)
+    })
   })
 }

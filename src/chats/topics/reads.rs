@@ -149,7 +149,8 @@ impl AppState {
             if let Some(newest) = self.latest_message_cursor(topic.room_id).await? {
                 chat_read_advanced = self
                     .store_read_cursor(topic.room_id, user_id, newest.id)
-                    .await?;
+                    .await?
+                    .is_some();
             }
         }
         Ok(TopicReadResult {

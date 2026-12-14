@@ -9,6 +9,8 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.transition.AutoTransition
+import android.transition.TransitionManager
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -196,7 +198,13 @@ class EchoNativeComposerView(context: Context) : LinearLayout(context) {
         }
 
         val showBanner = config.mode != "none" && (config.barTitle.isNotEmpty() || config.barBody.isNotEmpty())
-        bannerRow.isVisible = showBanner
+        if (bannerRow.isVisible != showBanner) {
+            TransitionManager.beginDelayedTransition(
+                contentColumn,
+                AutoTransition().setDuration(150L),
+            )
+            bannerRow.isVisible = showBanner
+        }
         bannerTitle.text = config.barTitle
         bannerBody.text = config.barBody
 
@@ -386,6 +394,7 @@ class EchoNativeComposerView(context: Context) : LinearLayout(context) {
     }
 
     private fun applyTheme(newTheme: NativeComposerTheme) {
+        if (theme == newTheme) return
         theme = newTheme
         setBackgroundColor(newTheme.surface)
         dividerView.setBackgroundColor(newTheme.divider)

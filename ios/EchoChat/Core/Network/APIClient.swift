@@ -359,6 +359,10 @@ nonisolated struct APIClient: Sendable {
         return try await json("GET", path: "/api/chats/\(chatId)/messages", token: token, query: query)
     }
 
+    func getMessageReadReceipts(token: String, chatId: String, messageId: String) async throws -> MessageReadDetails {
+        try await json("GET", path: "/api/chats/\(chatId)/messages/\(messageId)/reads", token: token)
+    }
+
     func searchMessages(token: String, chatId: String, query text: String) async throws -> [ChatMessage] {
         try await json("GET", path: "/api/chats/\(chatId)/messages/search", token: token, query: [("q", text), ("limit", "50")])
     }

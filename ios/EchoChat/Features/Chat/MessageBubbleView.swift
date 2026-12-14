@@ -7,7 +7,7 @@ struct MessageBubbleView: View {
     let isGroup: Bool
     let showSenderHeader: Bool
     let showTail: Bool
-    let isReadByPeer: Bool
+    let readSummary: MessageReadSummary?
     let isPinned: Bool
     let isHighlighted: Bool
     let currentUserId: String
@@ -20,6 +20,7 @@ struct MessageBubbleView: View {
     let onForward: () -> Void
     let onSaveFavorite: () -> Void
     let onTogglePin: () -> Void
+    let onViewReadReceipts: (() -> Void)?
     let onReact: (String) -> Void
     let onTapFailed: () -> Void
     let onPlayVoice: () -> Void
@@ -46,12 +47,22 @@ struct MessageBubbleView: View {
             && (message.linkPreview == nil || message.linkPreview?.title.isEmpty == true)
     }
 
+    private var isReadByPeer: Bool {
+        (readSummary?.readCount ?? 0) > 0
+    }
+
+    private var groupReadBadge: String? {
+        guard isOutgoing, isGroup, let summary = readSummary, summary.totalRecipients > 1 else { return nil }
+        return "\(summary.readCount)/\(summary.totalRecipients)"
+    }
+
     private var inlineMetaAttributedText: AttributedString {
         var result = RichMessageText.attributed(message.content, accentColor: accentColor)
         var spacerText = " \u{00A0}"
         if isPinned { spacerText += "★\u{00A0}" }
         if message.editedAt != nil { spacerText += "已编辑\u{00A0}" }
         spacerText += DateFormatting.messageTime(message.createdAt)
+        if let badge = groupReadBadge { spacerText += "\u{00A0}\(badge)" }
         if isOutgoing { spacerText += "\u{00A0}✓✓" }
         var suffix = AttributedString(spacerText)
         suffix.font = .system(size: 11)
@@ -347,15 +358,16 @@ struct MessageBubbleView: View {
                     image
                         .resizable()
                         .scaledToFill()
-                        .frame(minWidth: 168, maxWidth: 254, minHeight: 120, maxHeight: 280)
+                        .frame(width: 240, height: 180)
                         .clipped()
                 } placeholder: {
                     ZStack {
                         Color(UIColor.secondarySystemFill)
-                        ProgressView()
+                        Image(systemName: "photo")
+                            .font(.title3)
+                            .foregroundStyle(.tertiary)
                     }
-                    .frame(width: 220, height: 170)
-                    .shimmering()
+                    .frame(width: 240, height: 180)
                 }
                 .blur(radius: shouldBlur ? 22 : 0)
 
@@ -497,14 +509,34 @@ struct MessageBubbleView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.red)
         case .sent, .read:
-            HStack(spacing: -5) {
-                Image(systemName: "checkmark")
-                if isReadByPeer {
-                    Image(systemName: "checkmark")
+            let indicator = HStack(spacing: 3) {
+                if let badge = groupReadBadge {
+                    Text(badge)
+                        .font(.system(size: 10, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(isReadByPeer ? readColor : normalColor)
                 }
+                HStack(spacing: -5) {
+                    Image(systemName: "checkmark")
+                    if isReadByPeer {
+                        Image(systemName: "checkmark")
+                    }
+                }
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(isReadByPeer ? readColor : normalColor)
             }
-            .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(isReadByPeer ? readColor : normalColor)
+            if let onViewReadReceipts {
+                Button {
+                    Haptics.selection()
+                    onViewReadReceipts()
+                } label: {
+                    indicator
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("查看已读详情")
+            } else {
+                indicator
+            }
         }
     }
 
@@ -571,6 +603,12 @@ struct MessageBubbleView: View {
                 Label(isPinned ? "取消置顶" : "置顶消息", systemImage: isPinned ? "pin.slash" : "pin")
             }
 
+            if let onViewReadReceipts, message.deliveryState != .sending && message.deliveryState != .failed {
+                Button { onViewReadReceipts() } label: {
+                    Label("已读详情", systemImage: "checkmark.circle")
+                }
+            }
+
             if isOutgoing && !message.content.isEmpty && message.attachment == nil {
                 Button { onEdit() } label: {
                     Label("编辑消息", systemImage: "pencil")
@@ -589,8 +627,16 @@ struct MessageBubbleView: View {
 
 private enum RichMessageText {
     private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue | NSTextCheckingResult.CheckingType.phoneNumber.rawValue)
+    private static let mentionRegex = try? NSRegularExpression(pattern: "(?<![\\w@])@[A-Za-z0-9_]{2,32}")
+    private static var cache: [String: AttributedString] = [:]
+    private static let maxCacheEntries = 400
 
     static func attributed(_ raw: String, accentColor: Color) -> AttributedString {
+        let key = "\(raw)#\(accentColor.description)"
+        if let hit = cache[key] {
+            return hit
+        }
+
         var attributed = AttributedString(raw)
         let nsRange = NSRange(raw.startIndex..<raw.endIndex, in: raw)
 
@@ -609,7 +655,7 @@ private enum RichMessageText {
             }
         }
 
-        if let regex = try? NSRegularExpression(pattern: "(?<![\\w@])@[A-Za-z0-9_]{2,32}") {
+        if let regex = mentionRegex {
             for match in regex.matches(in: raw, options: [], range: nsRange) {
                 guard let swiftRange = Range(match.range, in: raw),
                       let attrRange = Range(swiftRange, in: attributed) else { continue }
@@ -617,6 +663,10 @@ private enum RichMessageText {
                 attributed[attrRange].font = .system(size: 16, weight: .medium)
             }
         }
+        if cache.count >= maxCacheEntries {
+            cache.removeAll(keepingCapacity: true)
+        }
+        cache[key] = attributed
         return attributed
     }
 }

@@ -7,4 +7,5 @@ try {
   root.setAttribute('data-tg-theme', dark ? 'night' : 'day')
   if (parsed && typeof parsed.accent === 'string') root.setAttribute('data-tg-accent', parsed.accent)
   root.style.colorScheme = dark ? 'dark' : 'light'
+  root.style.backgroundColor = dark ? '#181818' : '#ffffff'
 } catch {}

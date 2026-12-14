@@ -171,6 +171,8 @@ pub struct ReadReceipt {
     pub user_id: Uuid,
     pub username: String,
     pub message_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<DateTime<Utc>>,
 }
 
 /// Public account data. Password hashes and session records are never exposed.

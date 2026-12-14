@@ -9,12 +9,17 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     @State private var loaded: UIImage?
     @State private var failed = false
 
+    private var resolvedImage: UIImage? {
+        if let loaded { return loaded }
+        if let url, let hit = MediaCache.shared.cachedImage(for: url) { return hit }
+        if let fallbackURL, let hit = MediaCache.shared.cachedImage(for: fallbackURL) { return hit }
+        return nil
+    }
+
     var body: some View {
-        Group {
-            if let img = loaded ?? url.flatMap({ MediaCache.shared.cachedImage(for: $0) }) {
+        ZStack {
+            if let img = resolvedImage {
                 content(Image(uiImage: img))
-            } else if failed {
-                placeholder()
             } else {
                 placeholder()
             }
@@ -29,11 +34,15 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
                 return
             }
             if let fetched = await MediaCache.shared.image(for: url) {
-                loaded = fetched
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) { loaded = fetched }
                 return
             }
             if let fallbackURL, fallbackURL != url, let fallback = await MediaCache.shared.image(for: fallbackURL) {
-                loaded = fallback
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) { loaded = fallback }
                 return
             }
             failed = true

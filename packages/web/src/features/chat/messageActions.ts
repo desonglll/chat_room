@@ -28,9 +28,11 @@ export interface MessageActionDeps {
   requestDelete(messageIds: string[]): void
   requestForward(messageIds: string[]): void
   pin(messageId: string): void
-  /** TG-901: the chat's pinned message ids, and the unpin action. */
+  /** TG-901: the chat's pinned message ids (or lazy getter to avoid full-list re-renders), and the unpin action. */
   pinnedIds?: ReadonlySet<string>
+  isPinned?(messageId: string): boolean
   unpin?(messageId: string): void
+  viewReadReceipts?(messageId: string): void
   copy(text: string): void
   copyLink?(messageId: string): void
   retryMessage?(clientMessageId: string): void
@@ -73,8 +75,9 @@ export function bindMessageActions(message: DisplayMessage, deps: MessageActionD
     onReact: server
       ? (emoji) => deps.sendFrame({ type: 'reaction', message_id: id, emoji, active: !viewerReacted(emoji) })
       : undefined,
-    onPin: deps.canPin && server && !deps.pinnedIds?.has(id) ? () => deps.pin(id) : undefined,
-    onUnpin: deps.canPin && server && deps.unpin && deps.pinnedIds?.has(id) ? () => deps.unpin?.(id) : undefined,
+    onPin: deps.canPin && server && !(deps.isPinned ? deps.isPinned(id) : deps.pinnedIds?.has(id)) ? () => deps.pin(id) : undefined,
+    onUnpin: deps.canPin && server && deps.unpin && (deps.isPinned ? deps.isPinned(id) : deps.pinnedIds?.has(id)) ? () => deps.unpin?.(id) : undefined,
+    onViewReadReceipts: server && deps.viewReadReceipts ? () => deps.viewReadReceipts?.(id) : undefined,
     onCopy: text.trim() !== '' ? () => deps.copy(text) : undefined,
     onCopyLink: server && deps.copyLink ? () => deps.copyLink?.(id) : undefined,
     onSelect: server

@@ -234,8 +234,8 @@ pub async fn handle_client_message(
             match state.store_read_cursor(room_id, user.id, message_id).await {
                 // TG-202: a channel has no read receipts — one per subscriber read would
                 // reach every subscriber's connection.
-                Ok(true) if state.is_channel(room_id).await => {}
-                Ok(true) => {
+                Ok(Some(_)) if state.is_channel(room_id).await => {}
+                Ok(Some(read_at)) => {
                     state
                         .broadcast(
                             room_id,
@@ -243,11 +243,12 @@ pub async fn handle_client_message(
                                 user_id: user.id,
                                 username: user.username.clone(),
                                 message_id,
+                                read_at: Some(read_at),
                             },
                         )
                         .await;
                 }
-                Ok(false) => {}
+                Ok(None) => {}
                 Err(error) => tracing::warn!("store read receipt failed: {}", error),
             }
         }

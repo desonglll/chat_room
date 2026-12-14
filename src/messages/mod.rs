@@ -11,6 +11,7 @@ pub mod locations;
 pub mod pins;
 pub mod polls;
 pub mod reactions;
+pub mod read_receipt_handlers;
 pub mod read_store;
 pub mod reply_quotes;
 pub mod scheduled;

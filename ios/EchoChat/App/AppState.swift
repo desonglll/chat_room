@@ -164,17 +164,57 @@ final class AppState {
         draftsByRoomId = [:]
         cachedMessagesByRoomId = [:]
         cachedPinsByRoomId = [:]
+        clearDiskRoomCaches()
         UserDefaults.standard.removeObject(forKey: "echo.drafts")
         try? await UNUserNotificationCenter.current().setBadgeCount(0)
     }
 
     private func afterSignIn() async {
         accountSocket.start(token: token)
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await self.refreshConversations() }
-            group.addTask { await self.refreshContacts() }
-            group.addTask { await self.setupPushNotifications() }
+        await refreshConversations()
+        // Run secondary startup tasks in the background so MainTabView appears immediately without splash delay.
+        Task { await self.refreshContacts() }
+        Task { await self.setupPushNotifications() }
+    }
+
+    func loadCachedMessages(for roomId: String) -> [ChatMessage] {
+        if let mem = cachedMessagesByRoomId[roomId], !mem.isEmpty {
+            return mem
         }
+        let url = roomCacheURL(for: roomId)
+        guard let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([ChatMessage].self, from: data),
+              !decoded.isEmpty else {
+            return []
+        }
+        cachedMessagesByRoomId[roomId] = decoded
+        return decoded
+    }
+
+    func saveCachedMessages(_ messages: [ChatMessage], for roomId: String) {
+        let trimmed = Array(messages.suffix(50))
+        cachedMessagesByRoomId[roomId] = trimmed
+        let url = roomCacheURL(for: roomId)
+        Task.detached(priority: .utility) {
+            if let data = try? JSONEncoder().encode(trimmed) {
+                try? data.write(to: url, options: .atomic)
+            }
+        }
+    }
+
+    private func roomCacheURL(for roomId: String) -> URL {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        let folder = dir.appendingPathComponent("EchoRoomCache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent("\(roomId).json")
+    }
+
+    private func clearDiskRoomCaches() {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        let folder = dir.appendingPathComponent("EchoRoomCache", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
     }
 
     func refreshConversations() async {

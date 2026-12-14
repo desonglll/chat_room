@@ -255,7 +255,7 @@ export function MessageList({
     [entries, topRowKey, at],
   )
 
-  if (!timeline.historyReady && state.mode === 'live') {
+  if (!timeline.historyReady && timeline.messages.length === 0 && state.mode === 'live') {
     return (
       <div className="tg-mlist tg-mlist--state">
         <Spinner label={t('w.messageList.b298c8')} />
