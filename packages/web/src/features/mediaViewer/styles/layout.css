@@ -3,10 +3,14 @@
 .tg-mv {
   position: fixed;
   inset: 0;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  overflow: hidden;
   /* Above popovers (1000), below dialogs (1100): a forward picker or a delete confirmation
      opened from the viewer appears on top of it. */
   z-index: 1050;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   color: var(--tg-service-text);
   overscroll-behavior: contain;

@@ -16,7 +16,6 @@
 @import url('./chatPolish.css');
 @import url('../features/message/message.css');
 @import url('../features/composer/composer.css');
-@import url('../features/mediaViewer/mediaViewer.css');
 @import url('../features/messageList/messageList.css');
 @import url('../features/auth/twoFactorLogin.css');
 @import url('../features/poll/poll.css');

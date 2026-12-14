@@ -21,6 +21,7 @@ import {
 } from '../../app/native/nativeComposer'
 import type { NativeComposerAction } from '../../app/native/types'
 import { useComposerBarCopy } from './ComposerBar'
+import { mediaViewerStore } from '../mediaViewer/mediaViewerStore'
 
 const OCCLUDING_SELECTOR = '[aria-modal="true"], .tg-mv'
 
@@ -57,6 +58,7 @@ export interface NativeComposerBridgeState {
 export function useNativeComposerBridge(options: NativeComposerBridgeOptions): NativeComposerBridgeState {
   const supported = supportsNativeComposer()
   const activePanel = useStore(uiStore, (state) => state.activePanel)
+  const mediaViewerOpen = useStore(mediaViewerStore, (state) => state.request !== null)
   const barCopy = useComposerBarCopy(options.chatId, options.bar)
   const [domOccluded, setDomOccluded] = useState(() => (supported ? hasOccludingOverlay() : false))
   const [themeTick, setThemeTick] = useState(0)
@@ -71,7 +73,8 @@ export function useNativeComposerBridge(options: NativeComposerBridgeOptions): N
 
   // On phone/tablet widths, ChatInfo/Settings panels occupy the viewport full-screen.
   const panelOccluded = activePanel !== 'none' && typeof window !== 'undefined' && window.innerWidth < 1024
-  const active = supported && !voiceFallbackOpen && !options.hasPendingFiles && !domOccluded && !panelOccluded
+  const active =
+    supported && !voiceFallbackOpen && !options.hasPendingFiles && !mediaViewerOpen && !domOccluded && !panelOccluded
 
   const callbacksRef = useRef(options)
   callbacksRef.current = options

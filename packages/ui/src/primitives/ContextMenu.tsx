@@ -58,6 +58,7 @@ export function ContextMenu({
   header,
 }: ContextMenuProps) {
   const region = useRef<HTMLSpanElement>(null)
+  const feedbackTimer = useRef<number | null>(null)
   const holdTimer = useRef<number | null>(null)
   const holdOrigin = useRef<{ x: number; y: number } | null>(null)
   const suppressClickUntil = useRef(0)
@@ -86,7 +87,9 @@ export function ContextMenu({
   }, [onOpenChange])
 
   const cancelHold = useCallback(() => {
+    if (feedbackTimer.current !== null) window.clearTimeout(feedbackTimer.current)
     if (holdTimer.current !== null) window.clearTimeout(holdTimer.current)
+    feedbackTimer.current = null
     holdTimer.current = null
     holdOrigin.current = null
     setHolding(false)
@@ -105,9 +108,20 @@ export function ContextMenu({
     if (disabled || items.length === 0 || event.pointerType !== 'touch') return
     const point = { x: event.clientX, y: event.clientY }
     holdOrigin.current = point
-    setHolding(true)
+    // Delay the shrink/holding attribute past normal tap duration (~140ms) so quick taps on
+    // photos, links, or buttons never mutate transforms/user-select mid-tap (which causes iOS
+    // WKWebView to abort synthetic `click` dispatch on the tapped child).
+    const feedbackDelay = Math.min(140, Math.max(0, Math.floor(longPressMs / 3)))
+    feedbackTimer.current = window.setTimeout(() => {
+      feedbackTimer.current = null
+      setHolding(true)
+    }, feedbackDelay)
     holdTimer.current = window.setTimeout(() => {
       holdTimer.current = null
+      if (feedbackTimer.current !== null) {
+        window.clearTimeout(feedbackTimer.current)
+        feedbackTimer.current = null
+      }
       setHolding(false)
       suppressClickUntil.current = Date.now() + 400
       show(point, true)

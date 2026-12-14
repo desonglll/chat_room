@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Spinner } from '@tg/ui'
+import './mediaViewer.css'
 import type { MediaItem } from './mediaItem'
 import type { MediaViewerRequest } from './mediaViewerStore'
 import type { FetchMediaPage } from './mediaPager'

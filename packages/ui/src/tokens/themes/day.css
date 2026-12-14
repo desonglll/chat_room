@@ -18,7 +18,7 @@
  */
 
 :root,
-[data-tg-theme="day"] {
+[data-tg-theme='day'] {
   color-scheme: light;
 
   /* ══ Surfaces ══════════════════════════════════════════════════════════ */
@@ -72,7 +72,7 @@
 
   /* ══ Overlays and depth ════════════════════════════════════════════════ */
   --tg-overlay: rgb(0 0 0 / 50%); /* [desktop] layerBg */
-  --tg-overlay-strong: rgb(0 0 0 / 85%); /* [ours] media viewer backdrop */
+  --tg-overlay-strong: rgb(0 0 0 / 96%); /* [ours] media viewer backdrop */
   --tg-scrollbar: rgb(0 0 0 / 20%); /* [web] --scrollbar-color */
   --tg-scrollbar-hover: rgb(0 0 0 / 48%); /* [desktop] scrollBarBgOver */
   --tg-skeleton: rgb(0 0 0 / 12%); /* [web] --skeleton-color */

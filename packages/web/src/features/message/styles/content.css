@@ -44,6 +44,10 @@
   color: inherit;
   font: inherit;
   cursor: zoom-in;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Media below a name / forward / quote keeps a small gap from it. */

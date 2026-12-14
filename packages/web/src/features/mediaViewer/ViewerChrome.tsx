@@ -81,7 +81,7 @@ export function TopBar({
         {zoomable && onZoomOut ? (
           <button
             type="button"
-            className="tg-mv__tool"
+            className="tg-mv__tool tg-mv__tool--desktop"
             aria-label={t('w.ux.zoomOut')}
             title={t('w.ux.zoomOut')}
             disabled={!zoomed}
@@ -93,7 +93,7 @@ export function TopBar({
         {zoomable && onZoomIn ? (
           <button
             type="button"
-            className="tg-mv__tool"
+            className="tg-mv__tool tg-mv__tool--desktop"
             aria-label={t('w.ux.zoomIn')}
             title={t('w.ux.zoomIn')}
             onClick={onZoomIn}

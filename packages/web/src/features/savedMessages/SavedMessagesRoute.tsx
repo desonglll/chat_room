@@ -12,6 +12,7 @@ import { Button, Modal, ScrollArea, TextField } from '@tg/ui'
 import { useStore } from 'zustand/react'
 import { attachmentPreviewUrl, fallBackToOriginal } from '../message/content/attachmentPreview'
 import { linkify } from '../message/content/linkify'
+import { openMediaViewer } from '../mediaViewer'
 import { favoritesApi } from './savedMessagesApi'
 import { t } from '../../i18n/index'
 import { MobileBackButton } from '../shell/MobileBackButton'
@@ -65,14 +66,40 @@ function SavedEntry({
         {source ? <p className="tg-saved__source">{source}</p> : null}
         {attachment ? (
           image ? (
-            <img
-              className="tg-saved__image"
-              src={attachmentPreviewUrl(attachment)}
-              alt={attachment.file_name}
-              loading="lazy"
-              decoding="async"
-              onError={fallBackToOriginal(attachment)}
-            />
+            item.source_room_id ? (
+              <button
+                type="button"
+                className="tg-bubble__media"
+                aria-label={t('w.message.d5948e', attachment.file_name)}
+                onClick={(event) => {
+                  const box = event.currentTarget.getBoundingClientRect()
+                  openMediaViewer({
+                    chatId: item.source_room_id!,
+                    attachmentId: attachment.id,
+                    sourceRect: { x: box.left, y: box.top, width: box.width, height: box.height },
+                  })
+                }}
+              >
+                <img
+                  className="tg-saved__image"
+                  src={attachmentPreviewUrl(attachment)}
+                  alt={attachment.file_name}
+                  loading="lazy"
+                  decoding="async"
+                  draggable={false}
+                  onError={fallBackToOriginal(attachment)}
+                />
+              </button>
+            ) : (
+              <img
+                className="tg-saved__image"
+                src={attachmentPreviewUrl(attachment)}
+                alt={attachment.file_name}
+                loading="lazy"
+                decoding="async"
+                onError={fallBackToOriginal(attachment)}
+              />
+            )
           ) : (
             <a className="tg-saved__file" href={attachment.download_url} download={attachment.file_name}>
               📎 {attachment.file_name}

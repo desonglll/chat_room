@@ -208,12 +208,16 @@ export function useStageGestures(
       const p = { x: event.clientX, y: event.clientY }
       // Pointer capture retargets `pointerup` to the stage; the press target is the truth.
       const target = downTarget
-      if (!media || !(target instanceof Node) || !media.contains(target)) {
+      const hitMedia =
+        (media !== null && target instanceof Node && media.contains(target)) ||
+        (target instanceof Element && target.closest('.tg-mv__media') !== null)
+      if (!hitMedia) {
         // A video's own surface is not "backdrop": plyr toggles playback on it.
         if (target instanceof Element && target.closest('.plyr, [data-mv-video], .tg-mv__still')) return
         h().onBackdropTap()
         return
       }
+      if (!media || media.offsetWidth === 0 || media.offsetHeight === 0) return
       const now = performance.now()
       if (lastTap && now - lastTap.at < DOUBLE_TAP_MS && distance(lastTap.p, p) < DOUBLE_TAP_DISTANCE) {
         lastTap = null

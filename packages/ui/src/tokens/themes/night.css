@@ -20,7 +20,7 @@
  * Tags as in day.css. Ratios stated where they matter.
  */
 
-[data-tg-theme="night"] {
+[data-tg-theme='night'] {
   color-scheme: dark;
 
   /* ══ Surfaces ══════════════════════════════════════════════════════════ */
@@ -70,7 +70,7 @@
 
   /* ══ Overlays and depth ════════════════════════════════════════════════ */
   --tg-overlay: rgb(0 0 0 / 50%); /* [desktop] layerBg, identical in night */
-  --tg-overlay-strong: rgb(0 0 0 / 90%); /* [ours] */
+  --tg-overlay-strong: rgb(0 0 0 / 96%); /* [ours] */
   --tg-scrollbar: rgb(255 255 255 / 20%); /* [web] night --scrollbar-color */
   --tg-scrollbar-hover: rgb(255 255 255 / 33%); /* [derived] */
   --tg-skeleton: rgb(255 255 255 / 12%); /* [web] night --skeleton-color */
@@ -106,7 +106,9 @@
   --tg-bubble-out-accent: #ffffff; /* [web] night --message-out-link-color is plain white, not the accent */
   /* Unlike day's opaque selection fills, the night values are translucent and
      are meant to be composited OVER the bubble, not to replace it. */
-  --tg-bubble-out-selected: rgb(33 33 33 / 40%); /* [web] night --message-out-selection-background-color = surface @ 40% */
+  --tg-bubble-out-selected: rgb(
+    33 33 33 / 40%
+  ); /* [web] night --message-out-selection-background-color = surface @ 40% */
   --tg-bubble-tick: #ffffff; /* [web] night --message-out-status-color */
   --tg-bubble-shadow: none; /* dark bubbles read as depth by value, not by shadow */
 
