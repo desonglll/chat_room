@@ -43,6 +43,15 @@ fn small_images_are_not_upscaled_and_transparency_stays_png() {
 }
 
 #[test]
+fn opaque_rgba_png_encodes_as_compact_jpeg() {
+    let screenshot = DynamicImage::ImageRgba8(RgbaImage::from_pixel(1200, 800, Rgba([40, 80, 120, 255])));
+    let rendered = render_thumbnail(&encoded(screenshot, ImageFormat::Png)).unwrap();
+    assert_eq!(stored_content_type(&rendered), "image/jpeg");
+    let thumb = decoded(&rendered);
+    assert_eq!((thumb.width(), thumb.height()), (640, 427));
+}
+
+#[test]
 fn gif_and_webp_sources_render_their_first_frame() {
     let tall = DynamicImage::ImageRgb8(RgbImage::from_pixel(300, 1200, Rgb([0, 90, 200])));
     for format in [ImageFormat::Gif, ImageFormat::WebP] {

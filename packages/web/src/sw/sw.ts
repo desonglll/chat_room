@@ -62,9 +62,14 @@ async function cacheFirst(request: Request, cacheName: string, trim: boolean): P
   const cached = await cache.match(request)
   if (cached) return cached
   const response = await fetch(request)
-  // Only a complete 200 is cacheable; `cache.put` rejects a 206 and would fail the response.
-  if (response.status === 200 && response.type === 'basic') {
-    await cache.put(request, trim ? await stamp(response.clone()) : response.clone())
+  // Cache complete 200 responses (same-origin `basic` OR OSS-redirected `cors`) and
+  // opaque media responses (`<img>` no-cors redirects) so viewed images never re-hit OSS.
+  const cacheable =
+    (response.status === 200 && (response.type === 'basic' || response.type === 'cors')) ||
+    (trim && response.type === 'opaque')
+  if (cacheable) {
+    const entry = trim && response.type !== 'opaque' ? await stamp(response.clone()) : response.clone()
+    await cache.put(request, entry)
     if (trim) {
       mediaWritesSinceTrim += 1
       const now = Date.now()

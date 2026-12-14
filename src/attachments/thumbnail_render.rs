@@ -15,7 +15,7 @@ pub const THUMBNAIL_EDGE: u32 = 640;
 /// Refuse sources that would decode to more pixels than this (~200 MB as RGBA).
 pub const MAX_SOURCE_PIXELS: u64 = 50_000_000;
 const MAX_DECODER_ALLOC: u64 = 256 * 1024 * 1024;
-const JPEG_QUALITY: u8 = 80;
+const JPEG_QUALITY: u8 = 76;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum RenderError {
@@ -63,10 +63,19 @@ fn refusal(error: image::ImageError) -> RenderError {
     }
 }
 
+/// Returns true only when an alpha-capable image actually contains a non-opaque pixel.
+/// Opaque RGBA screenshots (macOS/iOS/Android) compress 10–15x smaller as JPEG than PNG.
+fn has_non_opaque_pixel(image: &DynamicImage) -> bool {
+    if !image.color().has_alpha() {
+        return false;
+    }
+    image.to_rgba8().pixels().any(|pixel| pixel.0[3] < 255)
+}
+
 /// The served type is read back from these bytes (`stored_content_type`), cached or fresh.
 fn encode(image: DynamicImage) -> Result<Vec<u8>, RenderError> {
     let mut bytes = Vec::new();
-    if image.color().has_alpha() {
+    if has_non_opaque_pixel(&image) {
         image
             .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
             .map_err(|_| RenderError::Undecodable)?;

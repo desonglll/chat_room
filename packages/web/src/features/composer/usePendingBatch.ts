@@ -116,13 +116,14 @@ export function usePendingBatch(chatId: string, controller: ComposerController, 
         import('../album/sendPendingAlbum'),
         import('../album/albumApi'),
       ])
+      const compressPhoto = !batchRef.current.sendAsFiles
       const result = isAlbumBatch(batchRef.current)
         ? await sendPendingAlbum<File>(
             {
               read: () => batchRef.current,
               update,
               uploadChunks: (file, onProgress) =>
-                uploadChunks(browserFetch, { chatId, token, file, onProgress, signal }),
+                uploadChunks(browserFetch, { chatId, token, file, compressPhoto, onProgress, signal }),
               createAlbum: (uploadIds, caption, reply) =>
                 sendAlbum(browserFetch, { chatId, token, uploadIds, caption, replyTo: reply, topicId }),
               uploadStarted: (item) => controller.uploadStarted(item.kind),
@@ -139,6 +140,7 @@ export function usePendingBatch(chatId: string, controller: ComposerController, 
                   chatId,
                   token,
                   file,
+                  compressPhoto,
                   caption,
                   replyTo: reply,
                   topicId,

@@ -10,6 +10,7 @@ import type { FetchLike, StoredMessage } from '@tg/core'
 import { UPLOAD_CHUNK_SIZE } from '@tg/core'
 import { browserFetch } from '../../app/platform'
 import { t } from '../../i18n/index'
+import { compressPhotoForUpload } from './compressPhoto'
 import {
   abortIfNeeded,
   MAX_RETRIES,
@@ -32,6 +33,8 @@ export interface UploadRequest {
   caption: string
   replyTo: string | null
   topicId?: string | null | undefined
+  /** Resize & re-encode large raster photos in normal photo mode (false for "send as file"). */
+  compressPhoto?: boolean
   onProgress(uploadedBytes: number, totalBytes: number): void
   signal?: AbortSignal
   chunkSize?: number
@@ -109,12 +112,19 @@ async function fetchWithTimeout(
   }
 }
 
+async function prepareUploadFile(file: UploadSource, compress?: boolean): Promise<UploadSource> {
+  if (!compress || typeof File === 'undefined' || !(file instanceof File)) return file
+  return compressPhotoForUpload(file)
+}
+
 export async function uploadAttachment(fetchImpl: FetchLike, request: UploadRequest): Promise<StoredMessage> {
-  const { file } = request
+  const file = await prepareUploadFile(request.file, request.compressPhoto)
   // Reserve the final 4% for server-side verification & commit so the bar never sits at 100% while waiting.
   const transferCap = file.size > 0 ? Math.max(1, Math.floor(file.size * 0.96)) : 0
   const uploaded = await uploadChunks(fetchImpl, {
     ...request,
+    file,
+    compressPhoto: false,
     onProgress: (done, total) => {
       if (total <= 0) {
         request.onProgress(done, total)
@@ -159,7 +169,8 @@ export async function uploadChunks(
   fetchImpl: FetchLike,
   request: Omit<UploadRequest, 'caption' | 'replyTo' | 'topicId'>,
 ): Promise<UploadedSession> {
-  const { file, token, signal } = request
+  const { token, signal } = request
+  const file = await prepareUploadFile(request.file, request.compressPhoto)
   const putImpl = resolvePutTransport(fetchImpl, request.put)
   const auth = { Authorization: `Bearer ${token}` }
   const init = (method: string, headers: Record<string, string>, body?: BodyInit): RequestInit => ({
