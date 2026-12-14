@@ -1,4 +1,6 @@
 import Foundation
+import Network
+import UIKit
 import os
 
 enum SocketConnectionState: Equatable {
@@ -11,15 +13,34 @@ enum SocketConnectionState: Equatable {
 
 final class ChatSocket {
     private let logger = Logger(subsystem: "com.shinoda.chat", category: "ChatSocket")
+    private let session: URLSession
     private var task: URLSessionWebSocketTask?
     private var listenTask: Task<Void, Never>?
+    private var pingTask: Task<Void, Never>?
+    private var pathMonitor: NWPathMonitor?
+    nonisolated(unsafe) private var foregroundObserver: NSObjectProtocol?
     private var roomId: String = ""
     private var token: String = ""
     private var stopped = true
     private var attempt = 0
+    private var lastPathSatisfied = true
 
     var onFrame: ((ChatServerFrame) -> Void)?
     var onStateChange: ((SocketConnectionState) -> Void)?
+
+    init() {
+        let cfg = URLSessionConfiguration.default
+        cfg.waitsForConnectivity = true
+        cfg.timeoutIntervalForRequest = 15
+        cfg.timeoutIntervalForResource = 300
+        self.session = URLSession(configuration: cfg)
+    }
+
+    deinit {
+        if let foregroundObserver {
+            NotificationCenter.default.removeObserver(foregroundObserver)
+        }
+    }
 
     func connect(roomId: String, token: String) {
         disconnect()
@@ -27,15 +48,21 @@ final class ChatSocket {
         self.token = token
         self.stopped = false
         self.attempt = 0
+        startWatchers()
+        open()
+    }
+
+    func reconnectNow() {
+        guard !stopped, !roomId.isEmpty, !token.isEmpty else { return }
+        cancelCurrentConnection()
+        attempt = 0
         open()
     }
 
     func disconnect() {
         stopped = true
-        listenTask?.cancel()
-        listenTask = nil
-        task?.cancel(with: .normalClosure, reason: nil)
-        task = nil
+        stopWatchers()
+        cancelCurrentConnection()
         onStateChange?(.idle)
     }
 
@@ -49,20 +76,71 @@ final class ChatSocket {
         task.send(.string(text)) { [weak self] error in
             if let error {
                 self?.logger.debug("Chat WS send failed: \(error.localizedDescription, privacy: .public)")
+                Task { @MainActor [weak self] in
+                    self?.handleTransportDrop()
+                }
             }
         }
         return true
     }
 
+    private func cancelCurrentConnection() {
+        pingTask?.cancel()
+        pingTask = nil
+        listenTask?.cancel()
+        listenTask = nil
+        task?.cancel(with: .normalClosure, reason: nil)
+        task = nil
+    }
+
+    private func startWatchers() {
+        stopWatchers()
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.reconnectNow()
+            }
+        }
+
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let satisfied = path.status == .satisfied
+            Task { @MainActor [weak self] in
+                guard let self, !self.stopped else { return }
+                let recovered = satisfied && !self.lastPathSatisfied
+                self.lastPathSatisfied = satisfied
+                if recovered {
+                    self.reconnectNow()
+                }
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "com.shinoda.chat.ws.path"))
+        pathMonitor = monitor
+    }
+
+    private func stopWatchers() {
+        if let foregroundObserver {
+            NotificationCenter.default.removeObserver(foregroundObserver)
+            self.foregroundObserver = nil
+        }
+        pathMonitor?.cancel()
+        pathMonitor = nil
+    }
+
     private func open() {
         guard !stopped, let url = EchoConfig.webSocketURL("/ws/\(roomId)") else { return }
+        cancelCurrentConnection()
         onStateChange?(attempt == 0 ? .connecting : .reconnecting)
-        let ws = URLSession.shared.webSocketTask(with: url)
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        let ws = session.webSocketTask(with: request)
         self.task = ws
         ws.resume()
 
         let currentToken = token
-        listenTask?.cancel()
         listenTask = Task { [weak self] in
             guard let self else { return }
             do {
@@ -70,7 +148,8 @@ final class ChatSocket {
                 if let joinText = String(data: joinData, encoding: .utf8) {
                     try await ws.send(.string(joinText))
                 }
-                while !Task.isCancelled && !self.stopped {
+                self.startPingLoop(for: ws)
+                while !Task.isCancelled && !self.stopped && self.task === ws {
                     let message = try await ws.receive()
                     let data: Data? = switch message {
                     case let .string(text): Data(text.utf8)
@@ -78,19 +157,36 @@ final class ChatSocket {
                     @unknown default: nil
                     }
                     guard let data, let frame = ChatServerFrame.decode(from: data) else { continue }
-                    if case .authOK = frame {
+                    switch frame {
+                    case .authOK, .historyComplete:
                         self.attempt = 0
                         self.onStateChange?(.online)
-                    } else if case let .authFail(reason) = frame {
-                        self.stopped = true
-                        self.onStateChange?(.failed(reason))
+                    case let .authFail(reason):
                         self.onFrame?(frame)
+                        let lower = reason.lowercased()
+                        let isPermanent = lower.contains("locked")
+                            || lower.contains("锁")
+                            || lower.contains("membership required")
+                            || lower.contains("membership pending")
+                            || lower.contains("room not found")
+                            || lower.contains("login required")
+                        if isPermanent {
+                            self.stopped = true
+                            self.stopWatchers()
+                            self.cancelCurrentConnection()
+                            self.onStateChange?(.failed(reason))
+                            return
+                        }
+                        self.onStateChange?(.reconnecting)
+                        await self.scheduleReconnect()
                         return
+                    default:
+                        break
                     }
                     self.onFrame?(frame)
                 }
             } catch {
-                if !self.stopped && !Task.isCancelled {
+                if !self.stopped && !Task.isCancelled && self.task === ws {
                     self.logger.debug("Chat WS closed: \(error.localizedDescription, privacy: .public)")
                     self.onStateChange?(.reconnecting)
                     await self.scheduleReconnect()
@@ -99,9 +195,37 @@ final class ChatSocket {
         }
     }
 
+    private func startPingLoop(for ws: URLSessionWebSocketTask) {
+        pingTask?.cancel()
+        pingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(18))
+                guard let self, !Task.isCancelled, !self.stopped, self.task === ws else { return }
+                let alive = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+                    ws.sendPing { error in
+                        cont.resume(returning: error == nil)
+                    }
+                }
+                if !alive && !self.stopped && self.task === ws {
+                    self.handleTransportDrop()
+                    return
+                }
+            }
+        }
+    }
+
+    private func handleTransportDrop() {
+        guard !stopped else { return }
+        cancelCurrentConnection()
+        onStateChange?(.reconnecting)
+        listenTask = Task { [weak self] in
+            await self?.scheduleReconnect()
+        }
+    }
+
     private func scheduleReconnect() async {
         guard !stopped else { return }
-        let delay = min(10.0, pow(1.6, Double(attempt)))
+        let delay = min(8.0, 0.8 * pow(1.5, Double(attempt)))
         attempt += 1
         try? await Task.sleep(for: .seconds(delay))
         if !stopped { open() }

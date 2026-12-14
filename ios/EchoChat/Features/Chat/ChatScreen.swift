@@ -133,6 +133,9 @@ struct ChatScreen: View {
         .task {
             await viewModel.start()
         }
+        .onAppear {
+            Task { await viewModel.start() }
+        }
         .onDisappear {
             viewModel.stop()
         }

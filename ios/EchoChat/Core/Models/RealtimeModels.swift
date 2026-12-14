@@ -94,13 +94,13 @@ nonisolated enum ChatServerFrame: Sendable {
         let decoder = JSONDecoder()
         switch envelope.type {
         case "auth_ok":
-            guard let f = try? decoder.decode(AuthOKFrame.self, from: data) else { return nil }
+            let f = try? decoder.decode(AuthOKFrame.self, from: data)
             return .authOK(
-                roomName: f.roomName,
-                members: f.members,
-                participants: f.participants,
-                readReceipts: f.readReceipts,
-                statuses: f.statuses ?? []
+                roomName: f?.roomName ?? "",
+                members: f?.members ?? [],
+                participants: f?.participants ?? [],
+                readReceipts: f?.readReceipts ?? [],
+                statuses: f?.statuses ?? []
             )
         case "auth_fail":
             let f = try? decoder.decode(AuthFailFrame.self, from: data)
@@ -220,10 +220,10 @@ nonisolated enum AccountServerFrame: Sendable {
 
 private nonisolated struct FrameTypeEnvelope: Decodable { let type: String }
 private nonisolated struct AuthOKFrame: Decodable {
-    let roomName: String
-    let members: [ChatMember]
-    let participants: [ChatMember]
-    let readReceipts: [ReadReceipt]
+    let roomName: String?
+    let members: [ChatMember]?
+    let participants: [ChatMember]?
+    let readReceipts: [ReadReceipt]?
     let statuses: [UserStatusEntry]?
     enum CodingKeys: String, CodingKey {
         case members, participants, statuses
