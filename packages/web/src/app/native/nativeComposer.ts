@@ -121,7 +121,7 @@ export interface NativeComposerHandlers {
 export function subscribeNativeComposerEvents(handlers: NativeComposerHandlers): () => void {
   const native = plugin()
   if (!native?.addListener) return () => undefined
-  const handles: Promise<PluginListenerHandle>[] = []
+  const handles: Array<PluginListenerHandle | Promise<PluginListenerHandle>> = []
   if (handlers.onTextChange) {
     handles.push(native.addListener('composerTextChange', handlers.onTextChange))
   }
@@ -136,7 +136,11 @@ export function subscribeNativeComposerEvents(handlers: NativeComposerHandlers):
   }
   return () => {
     for (const pending of handles) {
-      void pending.then((handle) => handle.remove()).catch(() => undefined)
+      // Capacitor's native-bridge returns a synchronous `{ remove }` handle (not a Promise)
+      // on iOS/Android plugins, while JS proxies/mocks may return `Promise<PluginListenerHandle>`.
+      void Promise.resolve(pending)
+        .then((handle) => handle?.remove?.())
+        .catch(() => undefined)
     }
   }
 }

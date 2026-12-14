@@ -70,4 +70,33 @@ describe('nativeComposer bridge', () => {
     await Promise.resolve()
     expect(remove).toHaveBeenCalledTimes(3)
   })
+
+  it('unsubscribes cleanly when Capacitor native-bridge returns synchronous listener handles', async () => {
+    const remove = mock(async () => undefined)
+    const addListener = mock(() => ({ remove }))
+
+    g.window = {
+      Capacitor: {
+        isNativePlatform: () => true,
+        getPlatform: () => 'ios',
+        Plugins: {
+          EchoNative: {
+            configureComposer: mock(async () => undefined),
+            addListener,
+          },
+        },
+      },
+    }
+
+    const unsub = subscribeNativeComposerEvents({
+      onTextChange: () => undefined,
+      onSend: () => undefined,
+      onAction: () => undefined,
+      onHeightChange: () => undefined,
+    })
+
+    expect(() => unsub()).not.toThrow()
+    await Promise.resolve()
+    expect(remove).toHaveBeenCalledTimes(4)
+  })
 })
