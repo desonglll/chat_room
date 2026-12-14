@@ -12,6 +12,7 @@ final class ChatViewModel {
 
     var messages: [ChatMessage] = []
     var pins: [ChatPin] = []
+    var activePinIndex: Int = 0
     var members: [ChatMember] = []
     var participants: [ChatMember] = []
     var readReceipts: [String: String] = [:] // userId -> lastReadMessageId
@@ -23,7 +24,13 @@ final class ChatViewModel {
     var hasMoreHistory = true
     var typingUsers: [String: String] = [:] // userId -> username
 
-    var draftText: String = ""
+    var draftText: String = "" {
+        didSet {
+            if editingTarget == nil {
+                appState.setDraft(draftText, for: roomId)
+            }
+        }
+    }
     var replyTarget: ChatMessage?
     var editingTarget: ChatMessage?
 
@@ -33,8 +40,12 @@ final class ChatViewModel {
     var isSearchPresented = false
     var searchQuery = ""
     var searchResults: [ChatMessage] = []
+    var activeSearchIndex: Int = 0
     var isSearching = false
     var highlightedMessageId: String?
+
+    var isScrolledUp = false
+    var unreadWhileScrolledUp = 0
 
     private var typingTimers: [String: Task<Void, Never>] = [:]
     private var lastTypingSentAt: Date = .distantPast
@@ -43,6 +54,7 @@ final class ChatViewModel {
     init(roomId: String, appState: AppState = .shared) {
         self.roomId = roomId
         self.appState = appState
+        self.draftText = appState.draftsByRoomId[roomId] ?? ""
         self.socket.onStateChange = { [weak self] state in
             self?.connectionState = state
         }
@@ -84,10 +96,25 @@ final class ChatViewModel {
         !isDirect && (lockStatus?.canUnlock ?? false)
     }
 
+    var isConnecting: Bool {
+        connectionState == .connecting || connectionState == .reconnecting
+    }
+
+    var currentPin: ChatPin? {
+        guard !pins.isEmpty else { return nil }
+        let safeIdx = activePinIndex % pins.count
+        return pins[safeIdx]
+    }
+
+    var typingSummary: String {
+        guard !typingUsers.isEmpty else { return "" }
+        let names = typingUsers.values.sorted().prefix(2).joined(separator: "、")
+        return isDirect ? "正在输入…" : "\(names) 正在输入…"
+    }
+
     var subtitle: String {
         if !typingUsers.isEmpty {
-            let names = typingUsers.values.sorted().prefix(2).joined(separator: "、")
-            return "\(names) 正在输入…"
+            return typingSummary
         }
         if isLocked {
             return "群组已锁定"
@@ -114,6 +141,24 @@ final class ChatViewModel {
             }
         }
         return "在线"
+    }
+
+    var photoGalleryItems: [PhotoViewerItem] {
+        messages.compactMap { msg in
+            guard !msg.isRecalled,
+                  let att = msg.attachment,
+                  att.isImage,
+                  let original = att.originalAbsoluteURL else { return nil }
+            return PhotoViewerItem(
+                id: att.id,
+                title: msg.sender,
+                subtitle: DateFormatting.chatListTime(msg.createdAt),
+                caption: msg.content,
+                previewURL: att.previewAbsoluteURL,
+                originalURL: original,
+                fileName: att.fileName
+            )
+        }
     }
 
     func start() async {
@@ -167,14 +212,24 @@ final class ChatViewModel {
                 hasMoreHistory = older.count >= 50
             }
         } catch {
-            appState.showToast("加载历史消息失败")
+            appState.showToast("加载历史消息失败", icon: "exclamationmark.triangle.fill", tint: .orange)
         }
     }
 
     func refreshPins() async {
         if let loaded = try? await appState.api.listPins(token: appState.token, chatId: roomId) {
             pins = loaded
+            if activePinIndex >= pins.count { activePinIndex = 0 }
         }
+    }
+
+    func cyclePinAndReturnTargetId() -> String? {
+        guard !pins.isEmpty else { return nil }
+        let target = pins[activePinIndex % pins.count].message.id
+        if pins.count > 1 {
+            activePinIndex = (activePinIndex + 1) % pins.count
+        }
+        return target
     }
 
     func refreshLockStatus() async {
@@ -189,7 +244,11 @@ final class ChatViewModel {
             let updated = try await appState.api.setGroupLock(token: appState.token, chatId: roomId, locked: locked)
             lockStatus = updated
             Haptics.success()
-            appState.showToast(locked ? "已一键锁定群组（仅群主可解锁）" : "群组已解锁，恢复正常聊天")
+            appState.showToast(
+                locked ? "已一键锁定群组（仅群主可解锁）" : "群组已解锁，恢复正常聊天",
+                icon: locked ? "lock.shield.fill" : "lock.open.fill",
+                tint: locked ? .orange : .green
+            )
             await appState.refreshConversations()
             if !locked {
                 socket.connect(roomId: roomId, token: appState.token)
@@ -197,7 +256,7 @@ final class ChatViewModel {
             }
         } catch {
             Haptics.error()
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
@@ -234,6 +293,7 @@ final class ChatViewModel {
         let clientId = UUID().uuidString.lowercased()
         let reply = replyTarget
         draftText = ""
+        appState.setDraft("", for: roomId)
         replyTarget = nil
         Haptics.light()
 
@@ -291,8 +351,63 @@ final class ChatViewModel {
         let ok = socket.sendJSON(payload)
         if !ok, let idx = messages.firstIndex(where: { $0.clientMessageId == clientId }) {
             messages[idx].deliveryState = .failed
-            appState.showToast("连接中，请稍后重试")
+            appState.showToast("连接中，点击红色感叹号可重发", icon: "wifi.exclamationmark", tint: .orange)
         }
+    }
+
+    func retryFailedMessage(_ message: ChatMessage) {
+        guard let idx = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        let clientId = UUID().uuidString.lowercased()
+        messages[idx].deliveryState = .sending
+        var payload: [String: Any] = [
+            "type": "message",
+            "content": message.content,
+            "client_message_id": clientId,
+        ]
+        if let replyId = message.replyTo?.messageId {
+            payload["reply_to"] = replyId
+        }
+        messages.remove(at: idx)
+        if let me = appState.currentUser {
+            let optimistic = ChatMessage(
+                id: clientId,
+                roomId: roomId,
+                clientMessageId: clientId,
+                senderId: me.id,
+                sender: me.effectiveName,
+                senderAvatar: me.avatarEmoji,
+                content: message.content,
+                attachment: nil,
+                replyTo: message.replyTo,
+                recalledAt: nil,
+                editedAt: nil,
+                createdAt: ISO8601DateFormatter().string(from: Date()),
+                favoriteId: nil,
+                forwardedFrom: nil,
+                reactions: [],
+                voice: nil,
+                videoNote: nil,
+                silent: nil,
+                contact: nil,
+                linkPreview: nil,
+                location: nil,
+                groupedId: nil,
+                deliveryState: .sending
+            )
+            messages.append(optimistic)
+        }
+        if !socket.sendJSON(payload), let newIdx = messages.firstIndex(where: { $0.id == clientId }) {
+            messages[newIdx].deliveryState = .failed
+            Haptics.error()
+            appState.showToast("重发失败，请检查网络连接", icon: "wifi.exclamationmark", tint: .red)
+        } else {
+            Haptics.light()
+        }
+    }
+
+    func deleteFailedMessage(_ message: ChatMessage) {
+        messages.removeAll { $0.id == message.id }
+        Haptics.selection()
     }
 
     func beginReply(to message: ChatMessage) {
@@ -312,7 +427,7 @@ final class ChatViewModel {
         replyTarget = nil
         if editingTarget != nil {
             editingTarget = nil
-            draftText = ""
+            draftText = appState.draftsByRoomId[roomId] ?? ""
         }
     }
 
@@ -342,14 +457,14 @@ final class ChatViewModel {
         do {
             if isPinned {
                 try await appState.api.unpinMessage(token: appState.token, chatId: roomId, messageId: message.id)
-                appState.showToast("已取消置顶")
+                appState.showToast("已取消置顶", icon: "pin.slash.fill")
             } else {
                 try await appState.api.pinMessage(token: appState.token, chatId: roomId, messageId: message.id)
-                appState.showToast("已置顶消息")
+                appState.showToast("已置顶消息", icon: "pin.fill")
             }
             await refreshPins()
         } catch {
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
@@ -357,20 +472,44 @@ final class ChatViewModel {
         do {
             try await appState.api.saveMessageToFavorites(token: appState.token, messageId: message.id)
             Haptics.success()
-            appState.showToast("已保存到收藏夹")
+            appState.showToast("已保存到收藏夹", icon: "bookmark.fill")
         } catch {
             Haptics.error()
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
+        }
+    }
+
+    func markVoiceListened(_ message: ChatMessage) {
+        guard message.senderId != appState.currentUser?.id, message.voice?.listened == false else { return }
+        if let idx = messages.firstIndex(where: { $0.id == message.id }) {
+            messages[idx].voice?.listened = true
+        }
+        Task {
+            await appState.api.markVoiceListened(token: appState.token, messageId: message.id)
+        }
+    }
+
+    func uploadPhotos(_ images: [UIImage], caption: String = "", compress: Bool = true) async {
+        guard !images.isEmpty else { return }
+        let total = images.count
+        for (idx, image) in images.enumerated() {
+            let photoData: Data? = if compress {
+                AttachmentUploader.compressPhoto(image, maxEdge: 1600, quality: 0.80)
+            } else {
+                image.jpegData(compressionQuality: 0.94)
+            }
+            guard let data = photoData else { continue }
+            let name = total > 1
+                ? "IMG_\(Int(Date().timeIntervalSince1970))_\(idx + 1).jpg"
+                : "IMG_\(Int(Date().timeIntervalSince1970)).jpg"
+            let label = total > 1 ? "图片 (\(idx + 1)/\(total))" : name
+            let itemCaption = idx == 0 ? caption : ""
+            await uploadData(data, fileName: name, displayName: label, mimeType: "image/jpeg", caption: itemCaption)
         }
     }
 
     func uploadPhoto(_ image: UIImage, caption: String = "") async {
-        guard let jpegData = AttachmentUploader.compressPhoto(image) else {
-            appState.showToast("无法读取图片数据")
-            return
-        }
-        let name = "IMG_\(Int(Date().timeIntervalSince1970)).jpg"
-        await uploadData(jpegData, fileName: name, mimeType: "image/jpeg", caption: caption)
+        await uploadPhotos([image], caption: caption, compress: appState.compressPhotosByDefault)
     }
 
     func uploadFile(url: URL) async {
@@ -392,15 +531,15 @@ final class ChatViewModel {
             case "apk": "application/vnd.android.package-archive"
             default: "application/octet-stream"
             }
-            await uploadData(data, fileName: fileName, mimeType: mimeType, caption: "")
+            await uploadData(data, fileName: fileName, displayName: fileName, mimeType: mimeType, caption: "")
         } catch {
             Haptics.error()
-            appState.showToast("读取文件失败：\(error.localizedDescription)")
+            appState.showToast("读取文件失败：\(error.localizedDescription)", icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
-    func uploadData(_ data: Data, fileName: String, mimeType: String, caption: String) async {
-        uploadFileName = fileName
+    func uploadData(_ data: Data, fileName: String, displayName: String? = nil, mimeType: String, caption: String) async {
+        uploadFileName = displayName ?? fileName
         uploadProgress = 0.02
         let replyId = replyTarget?.id
         replyTarget = nil
@@ -428,7 +567,7 @@ final class ChatViewModel {
             Haptics.success()
         } catch {
             Haptics.error()
-            appState.showToast("上传失败：\(error.localizedDescription)")
+            appState.showToast("上传失败：\(error.localizedDescription)", icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
@@ -450,7 +589,7 @@ final class ChatViewModel {
             Haptics.success()
         } catch {
             Haptics.error()
-            appState.showToast("发送语音失败：\(error.localizedDescription)")
+            appState.showToast("发送语音失败：\(error.localizedDescription)", icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
@@ -458,11 +597,28 @@ final class ChatViewModel {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else {
             searchResults = []
+            activeSearchIndex = 0
             return
         }
         isSearching = true
         defer { isSearching = false }
-        searchResults = (try? await appState.api.searchMessages(token: appState.token, chatId: roomId, query: q)) ?? []
+        let found = (try? await appState.api.searchMessages(token: appState.token, chatId: roomId, query: q)) ?? []
+        searchResults = found
+        activeSearchIndex = 0
+    }
+
+    func ensureMessageLoadedForJump(_ message: ChatMessage) -> String {
+        if !messages.contains(where: { $0.id == message.id }) {
+            upsertMessage(message)
+        }
+        return message.id
+    }
+
+    func stepSearch(delta: Int) -> String? {
+        guard !searchResults.isEmpty else { return nil }
+        let count = searchResults.count
+        activeSearchIndex = (activeSearchIndex + delta + count) % count
+        return ensureMessageLoadedForJump(searchResults[activeSearchIndex])
     }
 
     func isMessageReadByPeer(_ message: ChatMessage) -> Bool {
@@ -497,9 +653,13 @@ final class ChatViewModel {
 
         case let .broadcast(b):
             let msg = b.toMessage(roomId: roomId)
+            let isNew = !messages.contains(where: { $0.id == msg.id })
             upsertMessage(msg)
             appState.applyLatestLocalMessage(msg, in: roomId)
             if msg.senderId != appState.currentUser?.id {
+                if isNew && isScrolledUp {
+                    unreadWhileScrolledUp += 1
+                }
                 sendReadReceipt(messageId: msg.id)
             }
 

@@ -12,6 +12,8 @@ final class VoiceManager {
 
     var playingMessageId: String?
     var playbackProgress: Double = 0
+    var playbackCurrentTime: TimeInterval = 0
+    var playbackDuration: TimeInterval = 0
     var isPlaying = false
 
     private var recorder: AVAudioRecorder?
@@ -140,6 +142,8 @@ final class VoiceManager {
             playingMessageId = messageId
             isPlaying = true
             playbackProgress = 0
+            playbackCurrentTime = 0
+            playbackDuration = audioPlayer.duration
 
             playerTask?.cancel()
             playerTask = Task { [weak self] in
@@ -149,13 +153,24 @@ final class VoiceManager {
                         self.stopPlayback()
                         break
                     }
+                    self.playbackCurrentTime = p.currentTime
+                    self.playbackDuration = p.duration
                     self.playbackProgress = p.duration > 0 ? p.currentTime / p.duration : 0
-                    try? await Task.sleep(for: .milliseconds(60))
+                    try? await Task.sleep(for: .milliseconds(50))
                 }
             }
         } catch {
             stopPlayback()
         }
+    }
+
+    func seek(messageId: String, progress: Double) {
+        guard playingMessageId == messageId, let p = player, p.duration > 0 else { return }
+        let clamped = max(0, min(1, progress))
+        p.currentTime = p.duration * clamped
+        playbackCurrentTime = p.currentTime
+        playbackProgress = clamped
+        Haptics.selection()
     }
 
     func stopPlayback() {
@@ -165,6 +180,8 @@ final class VoiceManager {
         player = nil
         isPlaying = false
         playbackProgress = 0
+        playbackCurrentTime = 0
+        playbackDuration = 0
         playingMessageId = nil
     }
 }

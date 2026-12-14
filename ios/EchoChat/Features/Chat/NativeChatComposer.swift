@@ -9,17 +9,28 @@ struct NativeChatComposer: View {
     var isInputFocused: FocusState<Bool>.Binding
 
     @State private var showEmojiTray = false
+    @State private var selectedEmojiCategory = 0
+    @State private var recentEmojis: [String] = UserDefaults.standard.stringArray(forKey: "echo.recentEmojis") ?? ["😀", "😂", "❤️", "👍", "🔥", "🎉", "🥹", "🙏"]
+
     @State private var showPhotoPicker = false
-    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var selectedPhotoItems: [PhotosPickerItem] = []
+    @State private var pendingPhotoBatch: PendingPhotoBatch?
     @State private var showCamera = false
     @State private var showFileImporter = false
+
     @State private var isSlideCancelling = false
+    @State private var slideOffset: CGFloat = 0
+    @State private var showMicHint = false
+    @State private var micHintTask: Task<Void, Never>?
+    @State private var pressStartDate: Date?
 
     private let voiceManager = VoiceManager.shared
 
-    private let quickEmojiGroups: [(String, [String])] = [
-        ("常用", ["😀", "😂", "🥹", "😍", "🥰", "😎", "🤔", "😭", "😡", "🤯", "🥳", "😴", "👍", "👎", "👏", "🙏", "🤝", "❤️", "🔥", "🎉", "✨", "💯", "👌", "🫡"]),
-        ("手势与表情", ["🙌", "💪", "✌️", "🤞", "🫶", "👀", "🙈", "🤷", "🤦", "😇", "😈", "🤡", "👻", "💀", "🌟", "⚡", "🍀", "☕️", "🍺", "🎂", "🚀", "📌", "🔒", "✅"]),
+    private let emojiCategories: [(icon: String, title: String, emojis: [String])] = [
+        ("face.smiling", "表情", ["😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "😉", "😊", "😇", "🥰", "😍", "🤩", "😘", "🥹", "😋", "😜", "🤪", "😎", "🥳", "🤔", "🫡", "😐", "🙄", "😴", "😭", "😤", "😡", "🤯", "😱"]),
+        ("hand.thumbsup", "手势", ["👍", "👎", "👏", "🙌", "🤝", "🙏", "💪", "✌️", "🤞", "🫶", "👌", "🤌", "👋", "🤟", "👀", "🙈", "🤷", "🤦", "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "💔", "❤️‍🔥", "💯", "✨", "🔥", "🎉"]),
+        ("cup.and.saucer", "生活", ["☕️", "🧋", "🍺", "🥂", "🍰", "🎂", "🍕", "🍜", "🍣", "🍎", "🍓", "🍀", "🌸", "🌞", "🌙", "⭐️", "⚡️", "🌈", "🚀", "✈️", "🚗", "🏠", "📱", "💻", "🎧", "📷", "🎮", "⚽️", "🏀", "🎵", "📚", "🎁"]),
+        ("checkmark.seal", "符号", ["✅", "❌", "⚠️", "❗️", "❓", "📌", "📍", "🔒", "🔓", "🔔", "🔕", "💬", "📢", "💡", "🔍", "📎", "🗂️", "📝", "📅", "⏰", "⏳", "🏁", "🎯", "🏆"]),
     ]
 
     private var hasText: Bool {
@@ -28,6 +39,21 @@ struct NativeChatComposer: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if showMicHint {
+                HStack {
+                    Spacer()
+                    Text("按住麦克风说话，左滑取消")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.black.opacity(0.78), in: Capsule())
+                        .padding(.trailing, 12)
+                        .padding(.bottom, 6)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
             if let progress = viewModel.uploadProgress {
                 uploadProgressBar(progress: progress, fileName: viewModel.uploadFileName ?? "文件")
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -61,6 +87,7 @@ struct NativeChatComposer: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
+            .animation(.spring(response: 0.24, dampingFraction: 0.88), value: hasText)
 
             if showEmojiTray {
                 emojiTrayView
@@ -73,23 +100,41 @@ struct NativeChatComposer: View {
         }
         .photosPicker(
             isPresented: $showPhotoPicker,
-            selection: $selectedPhotoItem,
+            selection: $selectedPhotoItems,
+            maxSelectionCount: 9,
             matching: .images,
             photoLibrary: .shared()
         )
-        .onChange(of: selectedPhotoItem) { _, item in
-            guard let item else { return }
-            selectedPhotoItem = nil
+        .onChange(of: selectedPhotoItems) { _, items in
+            guard !items.isEmpty else { return }
+            selectedPhotoItems = []
             Task {
-                if let data = try? await item.loadTransferable(type: Data.self),
-                   let image = UIImage(data: data) {
-                    await viewModel.uploadPhoto(image)
+                var loaded: [UIImage] = []
+                for item in items {
+                    if let data = try? await item.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data) {
+                        loaded.append(image)
+                    }
+                }
+                if !loaded.isEmpty {
+                    pendingPhotoBatch = PendingPhotoBatch(images: loaded)
+                }
+            }
+        }
+        .sheet(item: $pendingPhotoBatch) { batch in
+            MediaPreviewSheet(
+                images: batch.images,
+                defaultCompress: AppState.shared.compressPhotosByDefault,
+                accentColor: accentColor
+            ) { images, caption, compress in
+                Task {
+                    await viewModel.uploadPhotos(images, caption: caption, compress: compress)
                 }
             }
         }
         .sheet(isPresented: $showCamera) {
             CameraPicker { image in
-                Task { await viewModel.uploadPhoto(image) }
+                pendingPhotoBatch = PendingPhotoBatch(images: [image])
             }
             .ignoresSafeArea()
         }
@@ -104,7 +149,7 @@ struct NativeChatComposer: View {
         }
         .onChange(of: isInputFocused.wrappedValue) { _, focused in
             if focused && showEmojiTray {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.9)) {
                     showEmojiTray = false
                 }
             }
@@ -157,7 +202,7 @@ struct NativeChatComposer: View {
 
             Button {
                 Haptics.selection()
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.9)) {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.9)) {
                     viewModel.cancelComposeContext()
                 }
             } label: {
@@ -178,7 +223,7 @@ struct NativeChatComposer: View {
                 Haptics.light()
                 showPhotoPicker = true
             } label: {
-                Label("相册图片", systemImage: "photo.on.rectangle")
+                Label("相册图片（最多 9 张）", systemImage: "photo.on.rectangle.angled")
             }
 
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
@@ -187,6 +232,17 @@ struct NativeChatComposer: View {
                     showCamera = true
                 } label: {
                     Label("拍摄照片", systemImage: "camera")
+                }
+            }
+
+            if UIPasteboard.general.hasImages {
+                Button {
+                    Haptics.light()
+                    if let pasted = UIPasteboard.general.image {
+                        pendingPhotoBatch = PendingPhotoBatch(images: [pasted])
+                    }
+                } label: {
+                    Label("发送剪贴板图片", systemImage: "doc.on.clipboard")
                 }
             }
 
@@ -212,7 +268,7 @@ struct NativeChatComposer: View {
                 .font(.system(size: 16.5))
                 .lineLimit(1...6)
                 .focused(isInputFocused)
-                .padding(.leading, 12)
+                .padding(.leading, 13)
                 .padding(.vertical, 8)
                 .onChange(of: viewModel.draftText) { _, _ in
                     viewModel.notifyTypingIfNeeded()
@@ -221,13 +277,13 @@ struct NativeChatComposer: View {
             Button {
                 Haptics.selection()
                 if showEmojiTray {
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.9)) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.9)) {
                         showEmojiTray = false
                     }
                     isInputFocused.wrappedValue = true
                 } else {
                     isInputFocused.wrappedValue = false
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.9)) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.9)) {
                         showEmojiTray = true
                     }
                 }
@@ -256,16 +312,21 @@ struct NativeChatComposer: View {
             Circle()
                 .fill(Color.red)
                 .frame(width: 10, height: 10)
-                .scaleEffect(0.85 + voiceManager.liveLevel * 0.45)
+                .scaleEffect(0.85 + voiceManager.liveLevel * 0.5)
 
             Text(DateFormatting.formatDuration(ms: Int(voiceManager.recordingSeconds * 1000)))
                 .font(.subheadline.monospacedDigit().weight(.semibold))
 
             Spacer()
 
-            Text(isSlideCancelling ? "松开手指取消" : "← 左滑取消")
-                .font(.subheadline)
-                .foregroundStyle(isSlideCancelling ? .red : .secondary)
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.left")
+                    .font(.caption.weight(.semibold))
+                Text(isSlideCancelling ? "松开手指取消" : "左滑取消")
+                    .font(.subheadline)
+            }
+            .foregroundStyle(isSlideCancelling ? .red : .secondary)
+            .offset(x: slideOffset)
         }
         .padding(.horizontal, 14)
         .frame(height: 38)
@@ -284,7 +345,8 @@ struct NativeChatComposer: View {
                     .frame(width: 36, height: 36)
                     .background(accentColor, in: Circle())
             }
-            .transition(.scale.combined(with: .opacity))
+            .buttonStyle(TactilePressButtonStyle(scale: 0.9))
+            .transition(.scale(scale: 0.85).combined(with: .opacity))
             .accessibilityLabel(viewModel.editingTarget != nil ? "保存修改" : "发送消息")
         } else {
             Image(systemName: "mic.fill")
@@ -295,22 +357,37 @@ struct NativeChatComposer: View {
                     voiceManager.isRecording ? (isSlideCancelling ? Color.red : accentColor) : Color(UIColor.tertiarySystemFill),
                     in: Circle()
                 )
-                .scaleEffect(voiceManager.isRecording ? 1.18 : 1.0)
-                .animation(.spring(response: 0.25, dampingFraction: 0.8), value: voiceManager.isRecording)
+                .scaleEffect(voiceManager.isRecording ? 1.2 : 1.0)
+                .animation(.spring(response: 0.24, dampingFraction: 0.78), value: voiceManager.isRecording)
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
                             if !voiceManager.isRecording {
+                                pressStartDate = Date()
                                 Haptics.medium()
                                 Task { _ = await voiceManager.startRecording() }
                             }
-                            isSlideCancelling = value.translation.width < -64
+                            let dx = min(0, value.translation.width)
+                            slideOffset = max(-42, dx * 0.45)
+                            let shouldCancel = dx < -64
+                            if shouldCancel != isSlideCancelling {
+                                isSlideCancelling = shouldCancel
+                                if shouldCancel { Haptics.rigid() }
+                            }
                         }
                         .onEnded { _ in
+                            let elapsed = Date().timeIntervalSince(pressStartDate ?? Date())
+                            pressStartDate = nil
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                slideOffset = 0
+                            }
                             guard voiceManager.isRecording else { return }
                             if isSlideCancelling {
                                 voiceManager.cancelRecording()
                                 Haptics.warning()
+                            } else if elapsed < 0.35 {
+                                voiceManager.cancelRecording()
+                                triggerMicTapHint()
                             } else if let result = voiceManager.finishRecording() {
                                 Haptics.light()
                                 Task {
@@ -328,36 +405,106 @@ struct NativeChatComposer: View {
         }
     }
 
-    private var emojiTrayView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                ForEach(quickEmojiGroups, id: \.0) { sectionTitle, emojis in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(sectionTitle)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 4)
+    private func triggerMicTapHint() {
+        Haptics.selection()
+        micHintTask?.cancel()
+        withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
+            showMicHint = true
+        }
+        micHintTask = Task {
+            try? await Task.sleep(for: .seconds(1.8))
+            if !Task.isCancelled {
+                withAnimation(.easeOut(duration: 0.2)) { showMicHint = false }
+            }
+        }
+    }
 
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 8), spacing: 10) {
-                            ForEach(emojis, id: \.self) { emoji in
-                                Button {
-                                    Haptics.selection()
-                                    viewModel.draftText.append(emoji)
-                                } label: {
-                                    Text(emoji)
-                                        .font(.system(size: 28))
-                                        .frame(height: 36)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
+    private var emojiTrayView: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if selectedEmojiCategory == 0 && !recentEmojis.isEmpty {
+                        emojiSection(title: "最近使用", emojis: recentEmojis)
                     }
+                    let cat = emojiCategories[selectedEmojiCategory]
+                    emojiSection(title: cat.title, emojis: cat.emojis)
+                }
+                .padding(14)
+            }
+            .frame(height: 214)
+
+            Divider().opacity(0.4)
+
+            HStack(spacing: 6) {
+                ForEach(Array(emojiCategories.enumerated()), id: \.offset) { idx, cat in
+                    Button {
+                        Haptics.selection()
+                        selectedEmojiCategory = idx
+                    } label: {
+                        Image(systemName: cat.icon)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(selectedEmojiCategory == idx ? accentColor : .secondary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 36)
+                            .background(
+                                selectedEmojiCategory == idx ? accentColor.opacity(0.14) : .clear,
+                                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    Haptics.light()
+                    if !viewModel.draftText.isEmpty {
+                        viewModel.draftText.removeLast()
+                    }
+                } label: {
+                    Image(systemName: "delete.left")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 36)
+                }
+                .buttonStyle(TactilePressButtonStyle(scale: 0.9))
+                .accessibilityLabel("退格删除")
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color(UIColor.secondarySystemBackground))
+        }
+        .background(Color(UIColor.secondarySystemBackground))
+    }
+
+    private func emojiSection(title: String, emojis: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 8), spacing: 10) {
+                ForEach(emojis, id: \.self) { emoji in
+                    Button {
+                        Haptics.selection()
+                        viewModel.draftText.append(emoji)
+                        recordRecentEmoji(emoji)
+                    } label: {
+                        Text(emoji)
+                            .font(.system(size: 28))
+                            .frame(height: 36)
+                    }
+                    .buttonStyle(TactilePressButtonStyle(scale: 0.86))
                 }
             }
-            .padding(14)
         }
-        .frame(height: 236)
-        .background(Color(UIColor.secondarySystemBackground))
+    }
+
+    private func recordRecentEmoji(_ emoji: String) {
+        var next = recentEmojis.filter { $0 != emoji }
+        next.insert(emoji, at: 0)
+        if next.count > 16 { next = Array(next.prefix(16)) }
+        recentEmojis = next
+        UserDefaults.standard.set(next, forKey: "echo.recentEmojis")
     }
 }
 

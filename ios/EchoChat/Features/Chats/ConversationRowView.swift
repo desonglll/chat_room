@@ -3,7 +3,18 @@ import SwiftUI
 struct ConversationRowView: View {
     let conversation: ConversationSummary
     let isOnline: Bool
+    let draftText: String?
+    let currentUserId: String
     let accentColor: Color
+
+    private var hasDraft: Bool {
+        guard let draftText else { return false }
+        return !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var isLastMessageMine: Bool {
+        !currentUserId.isEmpty && conversation.lastMessage?.senderId == currentUserId
+    }
 
     private var subtitleText: String {
         if conversation.locked {
@@ -50,17 +61,36 @@ struct ConversationRowView: View {
 
                     Spacer(minLength: 8)
 
-                    Text(DateFormatting.chatListTime(conversation.lastActivityAt))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+                    HStack(spacing: 3) {
+                        if isLastMessageMine && !hasDraft && !conversation.locked {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundStyle(accentColor.opacity(0.85))
+                        }
+                        Text(DateFormatting.chatListTime(conversation.lastActivityAt))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
                 }
 
                 HStack(alignment: .center, spacing: 8) {
-                    Text(subtitleText)
-                        .font(.subheadline)
-                        .foregroundStyle(conversation.locked ? Color.orange : Color.secondary)
-                        .lineLimit(2)
+                    if hasDraft, let draftText {
+                        HStack(spacing: 4) {
+                            Text("[草稿]")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.red)
+                            Text(draftText.trimmingCharacters(in: .whitespacesAndNewlines))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    } else {
+                        Text(subtitleText)
+                            .font(.subheadline)
+                            .foregroundStyle(conversation.locked ? Color.orange : Color.secondary)
+                            .lineLimit(2)
+                    }
 
                     Spacer(minLength: 4)
 
@@ -68,6 +98,7 @@ struct ConversationRowView: View {
                         Text(conversation.unreadCount > 99 ? "99+" : "\(conversation.unreadCount)")
                             .font(.caption2.weight(.bold))
                             .monospacedDigit()
+                            .contentTransition(.numericText())
                             .foregroundStyle(.white)
                             .padding(.horizontal, 7)
                             .frame(minWidth: 21, minHeight: 21)

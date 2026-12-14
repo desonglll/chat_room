@@ -31,6 +31,7 @@
 		A4889531B1216C362584A9DA /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BD5F9D846919707F3A8FB8E /* VoiceManager.swift */; };
 		B2CE74993C4640350831CCE6 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F67B2A9EFC66AD77C2F9CD /* SettingsView.swift */; };
 		B6411BCB1B88A3278DF5C792 /* ChatModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A123245410910DFDF86E1E82 /* ChatModels.swift */; };
+		BAC6073613A514B3F606B50D /* TactileStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00137B3DB721810889B0ECCD /* TactileStyles.swift */; };
 		BC5864A61BFA9C9BF89B2957 /* MediaCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D156987B38D467872B174A9 /* MediaCache.swift */; };
 		C07868FC248B8939BC373932 /* EchoChatApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 624C9F2A7D76535D6DABA9C8 /* EchoChatApp.swift */; };
 		C3C375FEB7C8F10AFC7F358C /* RealtimeModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD1718A726924EB51789E0A8 /* RealtimeModels.swift */; };
@@ -38,6 +39,7 @@
 		CEC4654407FDDCA527EB2AC2 /* CachedAsyncImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94156E21E78A3313743C558F /* CachedAsyncImage.swift */; };
 		CF6772911B31F9527E0CACB4 /* MessageBubbleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 207899C1E42E58FD73C0AF9E /* MessageBubbleView.swift */; };
 		D32ADA7EE1B8F6AE6D9AC6E2 /* AvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9A1F0ADD45529179862253B /* AvatarView.swift */; };
+		D3B515F4D964788B490316EA /* MediaPreviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BABB20F170D6E226349AA87E /* MediaPreviewSheet.swift */; };
 		DB9429E6567A41EAFC635745 /* ChatInfoSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31168DD58B8CE56E6F43CF5E /* ChatInfoSheet.swift */; };
 		DCF7E83DE2F84688AF69146D /* ChatViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 305A60310B82F109FDB3835D /* ChatViewModel.swift */; };
 		DF411A8A8E919192B30BC529 /* ConversationRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F647278D9614FA5A82849B8 /* ConversationRowView.swift */; };
@@ -57,6 +59,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		00137B3DB721810889B0ECCD /* TactileStyles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TactileStyles.swift; sourceTree = "<group>"; };
 		167AF1647F6661A8FDB6B00B /* NewChatSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewChatSheet.swift; sourceTree = "<group>"; };
 		1F647278D9614FA5A82849B8 /* ConversationRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationRowView.swift; sourceTree = "<group>"; };
 		207899C1E42E58FD73C0AF9E /* MessageBubbleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageBubbleView.swift; sourceTree = "<group>"; };
@@ -90,6 +93,7 @@
 		A123245410910DFDF86E1E82 /* ChatModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatModels.swift; sourceTree = "<group>"; };
 		B345E83A9D976707371A4B3B /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
 		B9A1F0ADD45529179862253B /* AvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarView.swift; sourceTree = "<group>"; };
+		BABB20F170D6E226349AA87E /* MediaPreviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPreviewSheet.swift; sourceTree = "<group>"; };
 		C275F3C3F763390D997E09B1 /* ContactsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactsView.swift; sourceTree = "<group>"; };
 		D9256EDDF860CFB4483D2EB2 /* SavedMessagesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedMessagesView.swift; sourceTree = "<group>"; };
 		DD1718A726924EB51789E0A8 /* RealtimeModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealtimeModels.swift; sourceTree = "<group>"; };
@@ -203,6 +207,7 @@
 				40C07779D2EEEB22CDB2DA7F /* ChatScreen.swift */,
 				305A60310B82F109FDB3835D /* ChatViewModel.swift */,
 				8B6BE0D7E4B3F89AC53FC5BC /* ForwardSheet.swift */,
+				BABB20F170D6E226349AA87E /* MediaPreviewSheet.swift */,
 				207899C1E42E58FD73C0AF9E /* MessageBubbleView.swift */,
 				774B177F02E264E5F55E6FF6 /* NativeChatComposer.swift */,
 				3D937462CBB33C1B94204F9C /* PhotoViewer.swift */,
@@ -288,6 +293,7 @@
 				B9A1F0ADD45529179862253B /* AvatarView.swift */,
 				94156E21E78A3313743C558F /* CachedAsyncImage.swift */,
 				E171B29144ED793F80BA71BE /* EchoTheme.swift */,
+				00137B3DB721810889B0ECCD /* TactileStyles.swift */,
 			);
 			path = DesignSystem;
 			sourceTree = "<group>";
@@ -418,6 +424,7 @@
 				5A55132D51174FBC8310C317 /* KeychainStore.swift in Sources */,
 				423B0773B6F793926B442795 /* MainTabView.swift in Sources */,
 				BC5864A61BFA9C9BF89B2957 /* MediaCache.swift in Sources */,
+				D3B515F4D964788B490316EA /* MediaPreviewSheet.swift in Sources */,
 				CF6772911B31F9527E0CACB4 /* MessageBubbleView.swift in Sources */,
 				97CDB04101F7D119C6311CAE /* MessageModels.swift in Sources */,
 				2CB61B8D7031517BB5BE7101 /* NativeChatComposer.swift in Sources */,
@@ -426,6 +433,7 @@
 				C3C375FEB7C8F10AFC7F358C /* RealtimeModels.swift in Sources */,
 				0DB5FF440729E0C82033C56B /* SavedMessagesView.swift in Sources */,
 				B2CE74993C4640350831CCE6 /* SettingsView.swift in Sources */,
+				BAC6073613A514B3F606B50D /* TactileStyles.swift in Sources */,
 				8BF2BC773FBE87A04931BE6C /* UserModels.swift in Sources */,
 				A4889531B1216C362584A9DA /* VoiceManager.swift in Sources */,
 			);

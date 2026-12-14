@@ -301,7 +301,7 @@ nonisolated struct APIClient: Sendable {
     }
 
     func pinMessage(token: String, chatId: String, messageId: String) async throws {
-        try await send("PUT", path: "/api/chats/\(chatId)/pins/\(messageId)", token: token)
+        try await send("POST", path: "/api/chats/\(chatId)/pins/\(messageId)", token: token)
     }
 
     func unpinMessage(token: String, chatId: String, messageId: String) async throws {

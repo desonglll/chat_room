@@ -7,19 +7,48 @@ struct ChatInfoSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
 
+    enum SharedTab: Int, CaseIterable {
+        case media, files, pins
+
+        var title: String {
+            switch self {
+            case .media: "图片"
+            case .files: "文件"
+            case .pins: "置顶"
+            }
+        }
+    }
+
+    @State private var sharedTab: SharedTab = .media
     @State private var memberships: [ChatMembership] = []
     @State private var sharedMedia: [ChatFileItem] = []
+    @State private var sharedFiles: [ChatFileItem] = []
     @State private var inviteUsername = ""
     @State private var isInviting = false
     @State private var showLockConfirm = false
     @State private var showLeaveConfirm = false
-    @State private var activePhoto: PhotoViewerItem?
+    @State private var activeGallery: PhotoGallerySelection?
+    @State private var shareFile: InfoDownloadedFile?
     @State private var editTitle = ""
     @State private var editDescription = ""
     @State private var showEditGroup = false
 
     private var isMuted: Bool {
         viewModel.conversation?.preferences.isMuted ?? false
+    }
+
+    private var mediaPhotoItems: [PhotoViewerItem] {
+        sharedMedia.compactMap { item in
+            guard item.attachment.isImage, let orig = item.attachment.originalAbsoluteURL else { return nil }
+            return PhotoViewerItem(
+                id: item.attachment.id,
+                title: item.sender,
+                subtitle: DateFormatting.chatListTime(item.createdAt),
+                previewURL: item.attachment.previewAbsoluteURL,
+                originalURL: orig,
+                fileName: item.attachment.fileName
+            )
+        }
     }
 
     var body: some View {
@@ -35,6 +64,18 @@ struct ChatInfoSheet: View {
                         )
                         Text(viewModel.title)
                             .font(.title2.weight(.bold))
+                        if viewModel.isDirect, let peer = viewModel.conversation?.peer {
+                            Button {
+                                UIPasteboard.general.string = "@\(peer.username)"
+                                Haptics.light()
+                                appState.showToast("已复制 @\(peer.username)", icon: "doc.on.doc.fill")
+                            } label: {
+                                Text("@\(peer.username)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(appState.accent.color)
+                            }
+                            .buttonStyle(.plain)
+                        }
                         if let desc = viewModel.chat?.description, !desc.isEmpty {
                             Text(desc)
                                 .font(.subheadline)
@@ -85,22 +126,29 @@ struct ChatInfoSheet: View {
                     }
                 }
 
-                if !sharedMedia.isEmpty {
-                    Section("共享媒体（\(sharedMedia.count)）") {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 86), spacing: 6)], spacing: 6) {
-                            ForEach(sharedMedia.prefix(12)) { item in
-                                if item.attachment.isImage, let preview = item.attachment.previewAbsoluteURL, let original = item.attachment.originalAbsoluteURL {
+                Section("共享内容") {
+                    Picker("类型", selection: $sharedTab) {
+                        ForEach(SharedTab.allCases, id: \.self) { t in
+                            Text(t.title).tag(t)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowSeparator(.hidden)
+
+                    switch sharedTab {
+                    case .media:
+                        if mediaPhotoItems.isEmpty {
+                            Text("暂无共享图片")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 86), spacing: 6)], spacing: 6) {
+                                ForEach(Array(mediaPhotoItems.prefix(18).enumerated()), id: \.element.id) { idx, photo in
                                     Button {
-                                        activePhoto = PhotoViewerItem(
-                                            id: item.attachment.id,
-                                            title: item.sender,
-                                            subtitle: DateFormatting.chatListTime(item.createdAt),
-                                            previewURL: preview,
-                                            originalURL: original,
-                                            fileName: item.attachment.fileName
-                                        )
+                                        Haptics.light()
+                                        activeGallery = PhotoGallerySelection(items: mediaPhotoItems, initialIndex: idx)
                                     } label: {
-                                        CachedAsyncImage(url: preview, fallbackURL: original) { image in
+                                        CachedAsyncImage(url: photo.previewURL, fallbackURL: photo.originalURL) { image in
                                             image.resizable().scaledToFill()
                                         } placeholder: {
                                             Color(UIColor.secondarySystemFill)
@@ -108,11 +156,66 @@ struct ChatInfoSheet: View {
                                         .frame(height: 86)
                                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(TactilePressButtonStyle(scale: 0.96))
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+
+                    case .files:
+                        if sharedFiles.isEmpty {
+                            Text("暂无共享文件")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(sharedFiles.prefix(15)) { item in
+                                Button {
+                                    Task { await downloadFile(item.attachment) }
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "doc.fill")
+                                            .foregroundStyle(appState.accent.color)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(item.attachment.fileName)
+                                                .font(.subheadline.weight(.medium))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Text("\(DateFormatting.formatBytes(item.attachment.sizeBytes)) · \(item.sender)")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "arrow.down.circle")
+                                            .foregroundStyle(appState.accent.color)
+                                    }
                                 }
                             }
                         }
-                        .padding(.vertical, 4)
+
+                    case .pins:
+                        if viewModel.pins.isEmpty {
+                            Text("暂无置顶消息")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(viewModel.pins) { pin in
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack {
+                                        Text(pin.message.sender)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(appState.accent.color)
+                                        Spacer()
+                                        Text(DateFormatting.chatListTime(pin.pinnedAt))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Text(pin.message.content.isEmpty ? (pin.message.attachment?.fileName ?? "[媒体]") : pin.message.content)
+                                        .font(.subheadline)
+                                        .lineLimit(2)
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        }
                     }
                 }
 
@@ -132,30 +235,39 @@ struct ChatInfoSheet: View {
 
                     Section("群成员（\(memberships.count)）") {
                         ForEach(memberships) { member in
-                            HStack(spacing: 12) {
-                                AvatarView(
-                                    title: member.effectiveName,
-                                    avatarEmoji: member.avatarEmoji,
-                                    seed: member.userId,
-                                    size: 38
-                                )
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(member.effectiveName)
-                                        .font(.body.weight(.medium))
-                                    Text("@\(member.username)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                            let isMe = member.userId == appState.currentUser?.id
+                            Button {
+                                if !isMe {
+                                    Task { await openDirectChat(with: member) }
                                 }
-                                Spacer()
-                                if member.role == "owner" || member.role == "admin" {
-                                    Text(member.role == "owner" ? "群主" : "管理员")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(member.role == "owner" ? .orange : appState.accent.color)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background((member.role == "owner" ? Color.orange : appState.accent.color).opacity(0.14), in: Capsule())
+                            } label: {
+                                HStack(spacing: 12) {
+                                    AvatarView(
+                                        title: member.effectiveName,
+                                        avatarEmoji: member.avatarEmoji,
+                                        seed: member.userId,
+                                        size: 38
+                                    )
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(member.effectiveName)
+                                            .font(.body.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                        Text("@\(member.username)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if member.role == "owner" || member.role == "admin" {
+                                        Text(member.role == "owner" ? "群主" : "管理员")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(member.role == "owner" ? .orange : appState.accent.color)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background((member.role == "owner" ? Color.orange : appState.accent.color).opacity(0.14), in: Capsule())
+                                    }
                                 }
                             }
+                            .buttonStyle(.plain)
                         }
                     }
 
@@ -178,10 +290,12 @@ struct ChatInfoSheet: View {
             }
             .task {
                 async let m = try? appState.api.listChatMembers(token: appState.token, chatId: viewModel.roomId)
-                async let files = try? appState.api.listChatFiles(token: appState.token, chatId: viewModel.roomId, kind: "media")
-                let (loadedMembers, loadedFiles) = await (m, files)
+                async let media = try? appState.api.listChatFiles(token: appState.token, chatId: viewModel.roomId, kind: "media")
+                async let files = try? appState.api.listChatFiles(token: appState.token, chatId: viewModel.roomId, kind: "files")
+                let (loadedMembers, loadedMedia, loadedFiles) = await (m, media, files)
                 if let loadedMembers { memberships = loadedMembers.filter { $0.status == "active" } }
-                if let loadedFiles { sharedMedia = loadedFiles.items }
+                if let loadedMedia { sharedMedia = loadedMedia.items }
+                if let loadedFiles { sharedFiles = loadedFiles.items }
             }
             .alert(viewModel.isLocked ? "确认解锁群组？" : "一键锁定群组？", isPresented: $showLockConfirm) {
                 Button("取消", role: .cancel) {}
@@ -221,8 +335,11 @@ struct ChatInfoSheet: View {
                     }
                 }
             }
-            .fullScreenCover(item: $activePhoto) { photo in
-                PhotoViewer(item: photo)
+            .fullScreenCover(item: $activeGallery) { selection in
+                PhotoViewer(items: selection.items, initialIndex: selection.initialIndex)
+            }
+            .sheet(item: $shareFile) { wrapper in
+                ActivityShareSheet(items: [wrapper.url]).ignoresSafeArea()
             }
         }
     }
@@ -241,7 +358,7 @@ struct ChatInfoSheet: View {
                 appState.syncAppBadge()
             }
         } catch {
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
@@ -257,10 +374,34 @@ struct ChatInfoSheet: View {
                 memberships.append(added)
             }
             Haptics.success()
-            appState.showToast("已邀请 @\(added.username)")
+            appState.showToast("已邀请 @\(added.username)", icon: "person.badge.plus")
         } catch {
             Haptics.error()
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
+        }
+    }
+
+    private func openDirectChat(with member: ChatMembership) async {
+        Haptics.light()
+        do {
+            let targetRoomId = try await appState.api.openDirectChat(token: appState.token, userId: member.userId)
+            await appState.refreshConversations()
+            dismiss()
+            appState.openChat(roomId: targetRoomId)
+        } catch {
+            Haptics.error()
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
+        }
+    }
+
+    private func downloadFile(_ att: Attachment) async {
+        guard let url = att.originalAbsoluteURL else { return }
+        appState.showToast("正在下载 \(att.fileName)…", icon: "arrow.down.circle.fill")
+        do {
+            let local = try await MediaCache.shared.downloadFile(from: url, fileName: att.fileName)
+            shareFile = InfoDownloadedFile(url: local)
+        } catch {
+            appState.showToast("下载失败：\(error.localizedDescription)", icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
@@ -279,7 +420,7 @@ struct ChatInfoSheet: View {
             appState.showToast("群信息已更新")
         } catch {
             Haptics.error()
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
@@ -291,7 +432,12 @@ struct ChatInfoSheet: View {
             onPopChat()
         } catch {
             Haptics.error()
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
+}
+
+private struct InfoDownloadedFile: Identifiable {
+    let id = UUID()
+    let url: URL
 }

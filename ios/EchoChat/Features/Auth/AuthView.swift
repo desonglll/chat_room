@@ -19,8 +19,10 @@ struct AuthView: View {
     @State private var username = ""
     @State private var displayName = ""
     @State private var password = ""
+    @State private var showPassword = false
     @State private var isSubmitting = false
     @State private var errorMessage: String?
+    @State private var errorShakeCount: CGFloat = 0
     @State private var showServerConfig = false
     @State private var serverOrigin = EchoConfig.serverOrigin
 
@@ -32,8 +34,7 @@ struct AuthView: View {
 
     private var canSubmit: Bool {
         let u = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !u.isEmpty, password.count >= 6, !isSubmitting else { return false }
-        return true
+        return !u.isEmpty && password.count >= 6 && !isSubmitting
     }
 
     var body: some View {
@@ -43,16 +44,20 @@ struct AuthView: View {
                     headerView
                         .padding(.top, 28)
 
-                    Picker("模式", selection: $mode.animation(.spring(response: 0.3, dampingFraction: 0.88))) {
+                    Picker("模式", selection: $mode.animation(.spring(response: 0.28, dampingFraction: 0.88))) {
                         ForEach(Mode.allCases, id: \.self) { m in
                             Text(m.title).tag(m)
                         }
                     }
                     .pickerStyle(.segmented)
                     .padding(.horizontal, 24)
+                    .onChange(of: mode) { _, _ in
+                        Haptics.selection()
+                        errorMessage = nil
+                    }
 
                     VStack(spacing: 14) {
-                        inputRow(icon: "at", placeholder: "用户名") {
+                        inputRow(icon: "at") {
                             TextField("用户名 (如 alice)", text: $username)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
@@ -65,7 +70,7 @@ struct AuthView: View {
                         }
 
                         if mode == .register {
-                            inputRow(icon: "person", placeholder: "显示名称（选填）") {
+                            inputRow(icon: "person") {
                                 TextField("显示名称（选填）", text: $displayName)
                                     .textContentType(.name)
                                     .submitLabel(.next)
@@ -75,17 +80,49 @@ struct AuthView: View {
                             .transition(.opacity.combined(with: .move(edge: .top)))
                         }
 
-                        inputRow(icon: "lock", placeholder: "密码") {
-                            SecureField("密码（至少 6 位）", text: $password)
-                                .textContentType(mode == .login ? .password : .newPassword)
-                                .submitLabel(.go)
-                                .focused($focusedField, equals: .password)
-                                .onSubmit {
-                                    if canSubmit { Task { await submit() } }
+                        inputRow(icon: "lock") {
+                            Group {
+                                if showPassword {
+                                    TextField("密码（至少 6 位）", text: $password)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                } else {
+                                    SecureField("密码（至少 6 位）", text: $password)
                                 }
+                            }
+                            .textContentType(mode == .login ? .password : .newPassword)
+                            .submitLabel(.go)
+                            .focused($focusedField, equals: .password)
+                            .onSubmit {
+                                if canSubmit { Task { await submit() } }
+                            }
+
+                            Button {
+                                Haptics.selection()
+                                showPassword.toggle()
+                            } label: {
+                                Image(systemName: showPassword ? "eye.slash" : "eye")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 28, height: 28)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(showPassword ? "隐藏密码" : "显示密码")
+                        }
+
+                        if !password.isEmpty && password.count < 6 {
+                            HStack(spacing: 4) {
+                                Image(systemName: "info.circle")
+                                Text("密码至少需要 6 位字符（还差 \(6 - password.count) 位）")
+                                Spacer()
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
                         }
                     }
                     .padding(.horizontal, 24)
+                    .modifier(ShakeEffect(animatableData: errorShakeCount))
 
                     if let errorMessage {
                         Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
@@ -109,9 +146,13 @@ struct AuthView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: 52)
+                        .foregroundStyle(.white)
+                        .background(
+                            canSubmit ? appState.accent.color : Color(UIColor.systemGray3),
+                            in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        )
                     }
-                    .buttonStyle(.borderedProminent)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .buttonStyle(TactilePressButtonStyle(scale: 0.97))
                     .disabled(!canSubmit)
                     .padding(.horizontal, 24)
 
@@ -138,7 +179,7 @@ struct AuthView: View {
                                     EchoConfig.serverOrigin = serverOrigin
                                     serverOrigin = EchoConfig.serverOrigin
                                     Haptics.success()
-                                    appState.showToast("已切换服务器地址")
+                                    appState.showToast("已切换服务器地址", icon: "server.rack")
                                 }
                                 .font(.footnote.weight(.semibold))
                             }
@@ -188,7 +229,7 @@ struct AuthView: View {
         }
     }
 
-    private func inputRow<Content: View>(icon: String, placeholder: String, @ViewBuilder content: () -> Content) -> some View {
+    private func inputRow<Content: View>(icon: String, @ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.body.weight(.medium))
@@ -225,8 +266,9 @@ struct AuthView: View {
             await appState.signIn(session: session)
         } catch {
             Haptics.error()
-            withAnimation {
+            withAnimation(.easeOut(duration: 0.25)) {
                 errorMessage = error.localizedDescription
+                errorShakeCount += 1
             }
         }
     }

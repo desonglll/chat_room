@@ -9,10 +9,19 @@ struct ContactsView: View {
 
     private var filteredFriends: [SocialUser] {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return appState.friends }
-        return appState.friends.filter {
+        let base = q.isEmpty ? appState.friends : appState.friends.filter {
             $0.effectiveName.lowercased().contains(q) || $0.username.lowercased().contains(q)
         }
+        return base.sorted { a, b in
+            let aOn = appState.userStatuses[a.id]?.isOnline ?? false
+            let bOn = appState.userStatuses[b.id]?.isOnline ?? false
+            if aOn != bOn { return aOn }
+            return a.effectiveName.localizedCaseInsensitiveCompare(b.effectiveName) == .orderedAscending
+        }
+    }
+
+    private var onlineFriendsCount: Int {
+        appState.friends.filter { appState.userStatuses[$0.id]?.isOnline == true }.count
     }
 
     var body: some View {
@@ -73,7 +82,7 @@ struct ContactsView: View {
                 }
             }
 
-            Section("我的好友（\(filteredFriends.count)）") {
+            Section(header: Text(onlineFriendsCount > 0 && searchText.isEmpty ? "我的好友（\(filteredFriends.count) · \(onlineFriendsCount) 人在线）" : "我的好友（\(filteredFriends.count)）")) {
                 if filteredFriends.isEmpty {
                     ContentUnavailableView(
                         searchText.isEmpty ? "还没有好友" : "无匹配好友",
@@ -104,10 +113,25 @@ struct ContactsView: View {
                                         .foregroundStyle(status?.isOnline == true ? Color.green : Color.secondary)
                                 }
                                 Spacer()
-                                Image(systemName: "bubble.right")
-                                    .foregroundStyle(appState.accent.color)
+                                Image(systemName: "bubble.right.fill")
+                                    .font(.subheadline)
+                                    .foregroundStyle(appState.accent.color.opacity(0.85))
                             }
                             .padding(.vertical, 2)
+                        }
+                        .contextMenu {
+                            Button {
+                                Task { await startDirectChat(with: friend) }
+                            } label: {
+                                Label("发起私聊", systemImage: "bubble.right")
+                            }
+                            Button {
+                                UIPasteboard.general.string = "@\(friend.username)"
+                                Haptics.light()
+                                appState.showToast("已复制 @\(friend.username)", icon: "doc.on.doc.fill")
+                            } label: {
+                                Label("复制用户名", systemImage: "doc.on.doc")
+                            }
                         }
                     }
                 }
@@ -182,11 +206,11 @@ struct ContactsView: View {
         do {
             try await appState.api.sendFriendRequest(token: appState.token, userId: user.id)
             Haptics.success()
-            appState.showToast("已向 @\(user.username) 发送好友申请")
+            appState.showToast("已向 @\(user.username) 发送好友申请", icon: "person.badge.plus")
             await searchRemote(query: searchText)
         } catch {
             Haptics.error()
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
@@ -198,7 +222,7 @@ struct ContactsView: View {
             await appState.refreshContacts()
         } catch {
             Haptics.error()
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
@@ -210,7 +234,7 @@ struct ContactsView: View {
             appState.openChat(roomId: roomId)
         } catch {
             Haptics.error()
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 }

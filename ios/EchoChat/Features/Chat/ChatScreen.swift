@@ -1,5 +1,11 @@
 import SwiftUI
 
+struct PhotoGallerySelection: Identifiable {
+    let id = UUID()
+    let items: [PhotoViewerItem]
+    let initialIndex: Int
+}
+
 struct ChatScreen: View {
     let roomId: String
 
@@ -9,10 +15,11 @@ struct ChatScreen: View {
     @State private var viewModel: ChatViewModel
     @State private var showChatInfo = false
     @State private var showLockAlert = false
-    @State private var activePhoto: PhotoViewerItem?
+    @State private var activeGallery: PhotoGallerySelection?
     @State private var forwardingMessage: ChatMessage?
+    @State private var failedActionMessage: ChatMessage?
     @State private var downloadedShareFile: DownloadedFileWrapper?
-    @State private var showJumpToBottom = false
+    @State private var pendingJumpMessageId: String?
     @FocusState private var isComposerFocused: Bool
 
     init(roomId: String) {
@@ -22,7 +29,7 @@ struct ChatScreen: View {
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            EchoColors.chatCanvas.ignoresSafeArea()
+            ChatCanvasBackground(accentColor: appState.accent.color)
 
             if viewModel.isLocked {
                 lockedOverlay
@@ -43,7 +50,8 @@ struct ChatScreen: View {
                             title: viewModel.title,
                             avatarEmoji: viewModel.avatarEmoji,
                             seed: viewModel.roomId,
-                            size: 34
+                            size: 34,
+                            isOnline: viewModel.isDirect && (viewModel.conversation?.peer.flatMap { appState.userStatuses[$0.id]?.isOnline } ?? false)
                         )
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(spacing: 4) {
@@ -57,14 +65,20 @@ struct ChatScreen: View {
                                         .foregroundStyle(.orange)
                                 }
                             }
-                            Text(viewModel.subtitle)
-                                .font(.caption2)
-                                .foregroundStyle(viewModel.typingUsers.isEmpty ? Color.secondary : appState.accent.color)
-                                .lineLimit(1)
+                            HStack(spacing: 4) {
+                                if viewModel.isConnecting {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                }
+                                Text(viewModel.subtitle)
+                                    .font(.caption2)
+                                    .foregroundStyle(viewModel.typingUsers.isEmpty ? Color.secondary : appState.accent.color)
+                                    .lineLimit(1)
+                            }
                         }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactilePressButtonStyle(scale: 0.97))
             }
 
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -96,9 +110,11 @@ struct ChatScreen: View {
             VStack(spacing: 0) {
                 if viewModel.isSearchPresented && !viewModel.isLocked {
                     searchBarOverlay
+                        .transition(.move(edge: .top).combined(with: .opacity))
                 }
-                if let latestPin = viewModel.pins.first, !viewModel.isLocked {
-                    pinnedBanner(latestPin)
+                if let pin = viewModel.currentPin, !viewModel.isLocked {
+                    pinnedBanner(pin)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
         }
@@ -129,8 +145,24 @@ struct ChatScreen: View {
             ActivityShareSheet(items: [file.url])
                 .ignoresSafeArea()
         }
-        .fullScreenCover(item: $activePhoto) { photo in
-            PhotoViewer(item: photo)
+        .fullScreenCover(item: $activeGallery) { selection in
+            PhotoViewer(items: selection.items, initialIndex: selection.initialIndex)
+        }
+        .confirmationDialog("消息发送失败", isPresented: Binding(
+            get: { failedActionMessage != nil },
+            set: { if !$0 { failedActionMessage = nil } }
+        ), titleVisibility: .visible) {
+            if let failed = failedActionMessage {
+                Button("重新发送") {
+                    viewModel.retryFailedMessage(failed)
+                    failedActionMessage = nil
+                }
+                Button("删除消息", role: .destructive) {
+                    viewModel.deleteFailedMessage(failed)
+                    failedActionMessage = nil
+                }
+            }
+            Button("取消", role: .cancel) { failedActionMessage = nil }
         }
         .alert(viewModel.isLocked ? "确认解除群组锁定？" : "一键锁定群组？", isPresented: $showLockAlert) {
             Button("取消", role: .cancel) {}
@@ -150,28 +182,31 @@ struct ChatScreen: View {
                 ScrollView {
                     LazyVStack(spacing: 3) {
                         if viewModel.hasMoreHistory && !viewModel.messages.isEmpty {
-                            Button {
-                                Task { await viewModel.loadOlderHistory() }
-                            } label: {
+                            HStack {
                                 if viewModel.isLoadingOlder {
                                     ProgressView()
-                                        .padding(.vertical, 10)
+                                        .controlSize(.small)
                                 } else {
-                                    Text("加载更早的消息")
-                                        .font(.caption.weight(.medium))
+                                    Text("向上滚动加载更多历史")
+                                        .font(.caption2)
                                         .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 6)
-                                        .background(.ultraThinMaterial, in: Capsule())
-                                        .padding(.vertical, 8)
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .onAppear {
+                                Task { await viewModel.loadOlderHistory() }
+                            }
                         }
 
                         if viewModel.isLoadingInitial && viewModel.messages.isEmpty {
-                            ProgressView("加载消息…")
-                                .padding(.top, 80)
+                            VStack(spacing: 12) {
+                                ProgressView()
+                                Text("同步历史消息…")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.top, 90)
                         } else if viewModel.messages.isEmpty {
                             ContentUnavailableView(
                                 "还没有消息",
@@ -225,7 +260,16 @@ struct ChatScreen: View {
                                     onSaveFavorite: { Task { await viewModel.saveToFavorites(msg) } },
                                     onTogglePin: { Task { await viewModel.togglePin(msg) } },
                                     onReact: { emoji in viewModel.toggleReaction(emoji, on: msg) },
-                                    onOpenPhoto: { photo in activePhoto = photo },
+                                    onTapFailed: { failedActionMessage = msg },
+                                    onPlayVoice: { viewModel.markVoiceListened(msg) },
+                                    onOpenPhoto: { photo in
+                                        let allPhotos = viewModel.photoGalleryItems
+                                        if let idx = allPhotos.firstIndex(where: { $0.id == photo.id }) {
+                                            activeGallery = PhotoGallerySelection(items: allPhotos, initialIndex: idx)
+                                        } else {
+                                            activeGallery = PhotoGallerySelection(items: [photo], initialIndex: 0)
+                                        }
+                                    },
                                     onDownloadFile: { att in Task { await downloadAndShareFile(att) } }
                                 )
                                 .id(msg.id)
@@ -233,11 +277,26 @@ struct ChatScreen: View {
                             }
                         }
 
+                        if !viewModel.typingUsers.isEmpty {
+                            HStack {
+                                AnimatedTypingBubble(namesText: viewModel.isDirect ? "" : viewModel.typingSummary)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.top, 6)
+                            .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottomLeading)))
+                        }
+
                         Color.clear
                             .frame(height: 10)
                             .id("bottom-anchor")
-                            .onAppear { showJumpToBottom = false }
-                            .onDisappear { showJumpToBottom = true }
+                            .onAppear {
+                                viewModel.isScrolledUp = false
+                                viewModel.unreadWhileScrolledUp = 0
+                            }
+                            .onDisappear {
+                                viewModel.isScrolledUp = true
+                            }
                     }
                     .padding(.top, 8)
                 }
@@ -245,14 +304,19 @@ struct ChatScreen: View {
                 .defaultScrollAnchor(.bottom)
                 .onChange(of: viewModel.messages.last?.id) { _, lastId in
                     guard lastId != nil else { return }
-                    if !showJumpToBottom || viewModel.messages.last?.senderId == appState.currentUser?.id {
+                    if !viewModel.isScrolledUp || viewModel.messages.last?.senderId == appState.currentUser?.id {
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
                             proxy.scrollTo("bottom-anchor", anchor: .bottom)
                         }
                     }
                 }
+                .onChange(of: pendingJumpMessageId) { _, targetId in
+                    guard let targetId else { return }
+                    pendingJumpMessageId = nil
+                    scrollToMessage(targetId, proxy: proxy)
+                }
                 .onChange(of: isComposerFocused) { _, focused in
-                    if focused && !showJumpToBottom {
+                    if focused && !viewModel.isScrolledUp {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
                             withAnimation(.easeOut(duration: 0.22)) {
                                 proxy.scrollTo("bottom-anchor", anchor: .bottom)
@@ -261,23 +325,40 @@ struct ChatScreen: View {
                     }
                 }
 
-                if showJumpToBottom {
+                if viewModel.isScrolledUp {
                     Button {
                         Haptics.light()
+                        viewModel.unreadWhileScrolledUp = 0
                         withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
                             proxy.scrollTo("bottom-anchor", anchor: .bottom)
                         }
                     } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 40, height: 40)
-                            .background(.ultraThinMaterial, in: Circle())
-                            .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
+                        ZStack(alignment: .top) {
+                            Image(systemName: "chevron.down")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.primary)
+                                .frame(width: 42, height: 42)
+                                .background(.regularMaterial, in: Circle())
+                                .overlay(Circle().stroke(Color(UIColor.separator).opacity(0.35), lineWidth: 0.5))
+                                .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
+
+                            if viewModel.unreadWhileScrolledUp > 0 {
+                                Text("\(viewModel.unreadWhileScrolledUp)")
+                                    .font(.caption2.weight(.bold))
+                                    .monospacedDigit()
+                                    .contentTransition(.numericText())
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .frame(minWidth: 20, minHeight: 20)
+                                    .background(appState.accent.color, in: Capsule())
+                                    .offset(y: -11)
+                            }
+                        }
                     }
+                    .buttonStyle(TactilePressButtonStyle(scale: 0.92))
                     .padding(.trailing, 14)
                     .padding(.bottom, 14)
-                    .transition(.scale.combined(with: .opacity))
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
                     .accessibilityLabel("回到底部")
                 }
             }
@@ -323,31 +404,46 @@ struct ChatScreen: View {
     }
 
     private func pinnedBanner(_ pin: ChatPin) -> some View {
-        HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(appState.accent.color)
-                .frame(width: 3, height: 28)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text("置顶消息")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(appState.accent.color)
-                Text(pin.message.content.isEmpty ? (pin.message.attachment?.fileName ?? "[媒体消息]") : pin.message.content)
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
+        Button {
+            Haptics.selection()
+            if let targetId = viewModel.cyclePinAndReturnTargetId() {
+                pendingJumpMessageId = targetId
             }
+        } label: {
+            HStack(spacing: 10) {
+                VStack(spacing: 2) {
+                    let count = min(4, max(1, viewModel.pins.count))
+                    ForEach(0..<count, id: \.self) { idx in
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(idx == (viewModel.activePinIndex % count) ? appState.accent.color : appState.accent.color.opacity(0.28))
+                            .frame(width: 2.5, height: count == 1 ? 28 : max(6, 26 / CGFloat(count)))
+                    }
+                }
 
-            Spacer()
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(viewModel.pins.count > 1 ? "置顶消息 #\(viewModel.activePinIndex + 1)/\(viewModel.pins.count)" : "置顶消息")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(appState.accent.color)
+                    }
+                    Text(pin.message.content.isEmpty ? (pin.message.attachment?.fileName ?? "[媒体消息]") : pin.message.content)
+                        .font(.caption)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
 
-            Image(systemName: "pin.fill")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                Spacer()
+
+                Image(systemName: "pin.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(.bar)
+            .overlay(alignment: .bottom) { Divider().opacity(0.5) }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 7)
-        .background(.bar)
-        .overlay(alignment: .bottom) { Divider().opacity(0.5) }
+        .buttonStyle(.plain)
     }
 
     private var searchBarOverlay: some View {
@@ -358,12 +454,46 @@ struct ChatScreen: View {
                 TextField("搜索本对话消息…", text: $viewModel.searchQuery)
                     .textInputAutocapitalization(.never)
                     .submitLabel(.search)
-                    .onSubmit { Task { await viewModel.runSearch() } }
+                    .onSubmit {
+                        Task {
+                            await viewModel.runSearch()
+                            if let first = viewModel.searchResults.first {
+                                pendingJumpMessageId = viewModel.ensureMessageLoadedForJump(first)
+                            }
+                        }
+                    }
+
                 if viewModel.isSearching {
                     ProgressView().scaleEffect(0.8)
+                } else if !viewModel.searchResults.isEmpty {
+                    Text("\(viewModel.activeSearchIndex + 1)/\(viewModel.searchResults.count)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+
+                    Button {
+                        Haptics.selection()
+                        if let id = viewModel.stepSearch(delta: -1) { pendingJumpMessageId = id }
+                    } label: {
+                        Image(systemName: "chevron.up")
+                            .font(.caption.weight(.semibold))
+                            .frame(width: 26, height: 26)
+                    }
+
+                    Button {
+                        Haptics.selection()
+                        if let id = viewModel.stepSearch(delta: 1) { pendingJumpMessageId = id }
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .frame(width: 26, height: 26)
+                    }
                 }
+
                 Button("关闭") {
-                    viewModel.isSearchPresented = false
+                    Haptics.selection()
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.9)) {
+                        viewModel.isSearchPresented = false
+                    }
                     viewModel.searchQuery = ""
                     viewModel.searchResults = []
                 }
@@ -376,18 +506,30 @@ struct ChatScreen: View {
             if !viewModel.searchResults.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(viewModel.searchResults.prefix(12)) { res in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(res.sender)
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(appState.accent.color)
-                                Text(res.content)
-                                    .font(.caption)
-                                    .lineLimit(1)
+                        ForEach(Array(viewModel.searchResults.prefix(15).enumerated()), id: \.element.id) { idx, res in
+                            let selected = idx == viewModel.activeSearchIndex
+                            Button {
+                                Haptics.selection()
+                                viewModel.activeSearchIndex = idx
+                                pendingJumpMessageId = viewModel.ensureMessageLoadedForJump(res)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(res.sender)
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(selected ? .white : appState.accent.color)
+                                    Text(res.content)
+                                        .font(.caption)
+                                        .foregroundStyle(selected ? .white : .primary)
+                                        .lineLimit(1)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(
+                                    selected ? appState.accent.color : Color(UIColor.secondarySystemBackground),
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Color(UIColor.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+                            .buttonStyle(TactilePressButtonStyle(scale: 0.96))
                         }
                     }
                     .padding(.horizontal, 14)
@@ -405,23 +547,23 @@ struct ChatScreen: View {
             viewModel.highlightedMessageId = messageId
         }
         Task {
-            try? await Task.sleep(for: .seconds(1.5))
+            try? await Task.sleep(for: .seconds(1.6))
             if viewModel.highlightedMessageId == messageId {
-                withAnimation { viewModel.highlightedMessageId = nil }
+                withAnimation(.easeOut(duration: 0.25)) { viewModel.highlightedMessageId = nil }
             }
         }
     }
 
     private func downloadAndShareFile(_ attachment: Attachment) async {
         guard let url = attachment.originalAbsoluteURL else { return }
-        appState.showToast("正在下载 \(attachment.fileName)…")
+        appState.showToast("正在下载 \(attachment.fileName)…", icon: "arrow.down.circle.fill")
         do {
             let localURL = try await MediaCache.shared.downloadFile(from: url, fileName: attachment.fileName)
             Haptics.success()
             downloadedShareFile = DownloadedFileWrapper(url: localURL)
         } catch {
             Haptics.error()
-            appState.showToast("下载失败：\(error.localizedDescription)")
+            appState.showToast("下载失败：\(error.localizedDescription)", icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 }

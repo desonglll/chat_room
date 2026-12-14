@@ -3,16 +3,35 @@ import SwiftUI
 struct ChatListView: View {
     @Environment(AppState.self) private var appState
     @State private var searchText = ""
+    @State private var filter: ChatFilter = .all
     @State private var showArchived = false
     @State private var showNewChatSheet = false
 
+    enum ChatFilter: String, CaseIterable, Identifiable {
+        case all = "全部"
+        case unread = "未读"
+        case groups = "群组"
+        case direct = "私聊"
+
+        var id: String { rawValue }
+    }
+
+    private var activeConversations: [ConversationSummary] {
+        appState.conversations.filter { showArchived ? $0.preferences.isArchived : !$0.preferences.isArchived }
+    }
+
     private var filteredConversations: [ConversationSummary] {
-        let base = appState.conversations.filter { conv in
-            showArchived ? conv.preferences.isArchived : !conv.preferences.isArchived
+        let byFilter = activeConversations.filter { conv in
+            switch filter {
+            case .all: true
+            case .unread: conv.unreadCount > 0
+            case .groups: !conv.isDirect
+            case .direct: conv.isDirect
+            }
         }
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return base }
-        return base.filter { conv in
+        guard !q.isEmpty else { return byFilter }
+        return byFilter.filter { conv in
             conv.displayTitle.lowercased().contains(q)
                 || (conv.peer?.username.lowercased().contains(q) ?? false)
                 || (conv.lastMessage?.previewText.lowercased().contains(q) ?? false)
@@ -23,9 +42,19 @@ struct ChatListView: View {
         appState.conversations.filter(\.preferences.isArchived).count
     }
 
+    private var unreadConversationsCount: Int {
+        appState.conversations.filter { !$0.preferences.isArchived && $0.unreadCount > 0 }.count
+    }
+
     var body: some View {
         List {
-            if !showArchived && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if !showArchived && !appState.conversations.isEmpty {
+                filterBar
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 6, trailing: 16))
+                    .listRowSeparator(.hidden)
+            }
+
+            if !showArchived && filter == .all && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 NavigationLink(value: SavedMessagesRoute()) {
                     HStack(spacing: 13) {
                         Circle()
@@ -57,8 +86,9 @@ struct ChatListView: View {
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             }
 
-            if !showArchived && archivedCount > 0 && searchText.isEmpty {
+            if !showArchived && filter == .all && archivedCount > 0 && searchText.isEmpty {
                 Button {
+                    Haptics.selection()
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
                         showArchived = true
                     }
@@ -91,18 +121,16 @@ struct ChatListView: View {
             }
 
             if appState.isLoadingChats && filteredConversations.isEmpty {
-                HStack {
-                    Spacer()
-                    ProgressView("正在同步消息…")
-                        .padding(.vertical, 40)
-                    Spacer()
+                ForEach(0..<6, id: \.self) { _ in
+                    ConversationSkeletonRow()
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                        .listRowSeparator(.hidden)
                 }
-                .listRowSeparator(.hidden)
             } else if filteredConversations.isEmpty {
                 ContentUnavailableView(
-                    showArchived ? "暂无已归档对话" : (searchText.isEmpty ? "暂无对话" : "未找到匹配的对话"),
-                    systemImage: showArchived ? "archivebox" : "bubble.left.and.bubble.right",
-                    description: Text(searchText.isEmpty ? "点击右上角新建群组或发起私聊" : "尝试搜索其他名称或用户名")
+                    emptyTitle,
+                    systemImage: showArchived ? "archivebox" : (filter == .unread ? "checkmark.circle" : "bubble.left.and.bubble.right"),
+                    description: Text(emptyDescription)
                 )
                 .listRowSeparator(.hidden)
                 .padding(.top, 36)
@@ -113,6 +141,8 @@ struct ChatListView: View {
                         ConversationRowView(
                             conversation: conv,
                             isOnline: isPeerOnline,
+                            draftText: appState.draftsByRoomId[conv.roomId],
+                            currentUserId: appState.currentUser?.id ?? "",
                             accentColor: appState.accent.color
                         )
                     }
@@ -124,6 +154,16 @@ struct ChatListView: View {
                             Label(conv.preferences.isPinned ? "取消置顶" : "置顶", systemImage: conv.preferences.isPinned ? "pin.slash.fill" : "pin.fill")
                         }
                         .tint(appState.accent.color)
+
+                        if conv.unreadCount > 0 {
+                            Button {
+                                Haptics.light()
+                                appState.markConversationReadLocally(conv.roomId)
+                            } label: {
+                                Label("标为已读", systemImage: "envelope.open.fill")
+                            }
+                            .tint(.blue)
+                        }
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button {
@@ -141,6 +181,14 @@ struct ChatListView: View {
                         .tint(.orange)
                     }
                     .contextMenu {
+                        if conv.unreadCount > 0 {
+                            Button {
+                                Haptics.light()
+                                appState.markConversationReadLocally(conv.roomId)
+                            } label: {
+                                Label("标为已读", systemImage: "envelope.open")
+                            }
+                        }
                         Button {
                             Task { await togglePin(conv) }
                         } label: {
@@ -173,6 +221,7 @@ struct ChatListView: View {
             if showArchived {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("返回") {
+                        Haptics.selection()
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
                             showArchived = false
                         }
@@ -196,6 +245,60 @@ struct ChatListView: View {
         }
     }
 
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(ChatFilter.allCases) { item in
+                    let isSelected = filter == item
+                    Button {
+                        Haptics.selection()
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.88)) {
+                            filter = item
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(item.rawValue)
+                                .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                            if item == .unread && unreadConversationsCount > 0 {
+                                Text("\(unreadConversationsCount)")
+                                    .font(.caption2.weight(.bold))
+                                    .monospacedDigit()
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(isSelected ? Color.white.opacity(0.28) : appState.accent.color.opacity(0.16), in: Capsule())
+                            }
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7)
+                        .foregroundStyle(isSelected ? .white : .primary)
+                        .background(
+                            isSelected ? appState.accent.color : Color(UIColor.secondarySystemBackground),
+                            in: Capsule()
+                        )
+                    }
+                    .buttonStyle(TactilePressButtonStyle(scale: 0.95))
+                }
+            }
+        }
+    }
+
+    private var emptyTitle: String {
+        if showArchived { return "暂无已归档对话" }
+        if !searchText.isEmpty { return "未找到匹配的对话" }
+        switch filter {
+        case .all: return "暂无对话"
+        case .unread: return "所有消息均已阅读"
+        case .groups: return "还没有加入任何群组"
+        case .direct: return "还没有私聊对话"
+        }
+    }
+
+    private var emptyDescription: String {
+        if !searchText.isEmpty { return "尝试搜索其他名称或用户名" }
+        if filter == .unread { return "目前没有未读会话，很清爽" }
+        return "点击右上角新建群组或发起私聊"
+    }
+
     private func togglePin(_ conv: ConversationSummary) async {
         Haptics.light()
         do {
@@ -205,8 +308,9 @@ struct ChatListView: View {
                 isPinned: !conv.preferences.isPinned
             )
             applyPrefs(prefs, for: conv.roomId)
+            appState.showToast(prefs.isPinned ? "已置顶对话" : "已取消置顶", icon: "pin.fill")
         } catch {
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
@@ -220,8 +324,9 @@ struct ChatListView: View {
                 notificationLevel: nextLevel
             )
             applyPrefs(prefs, for: conv.roomId)
+            appState.showToast(prefs.isMuted ? "已开启免打扰" : "已恢复消息提醒", icon: prefs.isMuted ? "bell.slash.fill" : "bell.fill")
         } catch {
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
@@ -234,8 +339,9 @@ struct ChatListView: View {
                 isArchived: !conv.preferences.isArchived
             )
             applyPrefs(prefs, for: conv.roomId)
+            appState.showToast(prefs.isArchived ? "已归档对话" : "已移出归档", icon: "archivebox.fill")
         } catch {
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
@@ -245,5 +351,24 @@ struct ChatListView: View {
             appState.conversations = appState.sortConversations(appState.conversations)
             appState.syncAppBadge()
         }
+    }
+}
+
+private struct ConversationSkeletonRow: View {
+    var body: some View {
+        HStack(spacing: 13) {
+            Circle()
+                .fill(Color(UIColor.secondarySystemFill))
+                .frame(width: 54, height: 54)
+            VStack(alignment: .leading, spacing: 8) {
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(Color(UIColor.secondarySystemFill))
+                    .frame(width: 130, height: 14)
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(Color(UIColor.secondarySystemFill))
+                    .frame(height: 12)
+            }
+        }
+        .shimmering()
     }
 }

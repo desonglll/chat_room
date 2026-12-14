@@ -51,12 +51,18 @@ final class AppState {
     var navigationPath = NavigationPath()
     var activeChatId: String?
 
-    // Appearance & push
+    // Appearance, UX & push
     var appearance: EchoAppearance {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "echo.appearance") }
     }
     var accent: EchoAccent {
         didSet { UserDefaults.standard.set(accent.rawValue, forKey: "echo.accent") }
+    }
+    var hapticsEnabled: Bool {
+        didSet { UserDefaults.standard.set(hapticsEnabled, forKey: "echo.hapticsEnabled") }
+    }
+    var compressPhotosByDefault: Bool {
+        didSet { UserDefaults.standard.set(compressPhotosByDefault, forKey: "echo.compressPhotos") }
     }
     var pushDetailLevel: NotificationDetailLevel {
         didSet {
@@ -67,9 +73,14 @@ final class AppState {
     var apnsDeviceToken: String?
     var pushServerEnabled: Bool = false
 
-    // Lightweight banner toast
-    var toastMessage: String?
+    // Per-room unsent drafts persisted locally
+    var draftsByRoomId: [String: String] = [:]
+
+    // Tactile toast & interactive in-app message banner
+    var toast: ToastPayload?
+    var inAppBanner: InAppBannerPayload?
     private var toastTask: Task<Void, Never>?
+    private var bannerTask: Task<Void, Never>?
 
     var isAuthenticated: Bool { !token.isEmpty && currentUser != nil }
 
@@ -82,7 +93,10 @@ final class AppState {
     private init() {
         self.appearance = EchoAppearance(rawValue: UserDefaults.standard.string(forKey: "echo.appearance") ?? "") ?? .system
         self.accent = EchoAccent(rawValue: UserDefaults.standard.string(forKey: "echo.accent") ?? "") ?? .telegramBlue
+        self.hapticsEnabled = (UserDefaults.standard.object(forKey: "echo.hapticsEnabled") as? Bool) ?? true
+        self.compressPhotosByDefault = (UserDefaults.standard.object(forKey: "echo.compressPhotos") as? Bool) ?? true
         self.pushDetailLevel = NotificationDetailLevel(rawValue: UserDefaults.standard.string(forKey: "echo.pushDetail") ?? "") ?? .full
+        self.draftsByRoomId = (UserDefaults.standard.dictionary(forKey: "echo.drafts") as? [String: String]) ?? [:]
 
         accountSocket.onFrame = { [weak self] frame in
             self?.handleAccountFrame(frame)
@@ -137,6 +151,8 @@ final class AppState {
         friendRequests = []
         navigationPath = NavigationPath()
         activeChatId = nil
+        draftsByRoomId = [:]
+        UserDefaults.standard.removeObject(forKey: "echo.drafts")
         try? await UNUserNotificationCenter.current().setBadgeCount(0)
     }
 
@@ -191,18 +207,57 @@ final class AppState {
         navigationPath.append(roomId)
     }
 
-    func showToast(_ message: String) {
+    func setDraft(_ text: String, for roomId: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            if draftsByRoomId.removeValue(forKey: roomId) != nil {
+                UserDefaults.standard.set(draftsByRoomId, forKey: "echo.drafts")
+            }
+        } else if draftsByRoomId[roomId] != text {
+            draftsByRoomId[roomId] = text
+            UserDefaults.standard.set(draftsByRoomId, forKey: "echo.drafts")
+        }
+    }
+
+    func showToast(_ message: String, icon: String = "checkmark.circle.fill", tint: Color? = nil) {
         toastTask?.cancel()
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
-            toastMessage = message
+        let resolvedTint = tint ?? accent.color
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.88)) {
+            toast = ToastPayload(message: message, icon: icon, tint: resolvedTint)
         }
         toastTask = Task {
-            try? await Task.sleep(for: .seconds(2.2))
+            try? await Task.sleep(for: .seconds(2.3))
             if !Task.isCancelled {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    toastMessage = nil
-                }
+                dismissToast()
             }
+        }
+    }
+
+    func dismissToast() {
+        toastTask?.cancel()
+        withAnimation(.easeOut(duration: 0.18)) {
+            toast = nil
+        }
+    }
+
+    func showInAppBanner(_ payload: InAppBannerPayload) {
+        bannerTask?.cancel()
+        Haptics.soft()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            inAppBanner = payload
+        }
+        bannerTask = Task {
+            try? await Task.sleep(for: .seconds(4.0))
+            if !Task.isCancelled {
+                dismissInAppBanner()
+            }
+        }
+    }
+
+    func dismissInAppBanner() {
+        bannerTask?.cancel()
+        withAnimation(.easeOut(duration: 0.2)) {
+            inAppBanner = nil
         }
     }
 
@@ -268,6 +323,32 @@ final class AppState {
                 if activeChatId != event.roomId {
                     row.unreadCount += 1
                     scheduleLocalNotificationIfNeeded(event: event, row: row)
+                    if UIApplication.shared.applicationState == .active,
+                       !row.preferences.isMuted,
+                       !row.locked,
+                       event.senderId != currentUser?.id {
+                        let bannerTitle: String
+                        let bannerBody: String
+                        switch pushDetailLevel {
+                        case .full:
+                            bannerTitle = event.conversationKind == "direct" ? event.sender : row.displayTitle
+                            let text = event.content.isEmpty ? (event.attachmentFileName ?? "[新消息]") : event.content
+                            bannerBody = event.conversationKind == "direct" ? text : "\(event.sender): \(text)"
+                        case .senderOnly:
+                            bannerTitle = event.conversationKind == "direct" ? event.sender : row.displayTitle
+                            bannerBody = "发来一条新消息"
+                        case .minimal:
+                            bannerTitle = "Echo Chat"
+                            bannerBody = "你有一条新消息"
+                        }
+                        showInAppBanner(InAppBannerPayload(
+                            roomId: event.roomId,
+                            title: bannerTitle,
+                            body: bannerBody,
+                            avatarEmoji: row.avatarEmoji,
+                            seed: row.roomId
+                        ))
+                    }
                 }
                 conversations[idx] = row
                 conversations = sortConversations(conversations)

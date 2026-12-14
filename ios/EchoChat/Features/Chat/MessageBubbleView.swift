@@ -21,30 +21,53 @@ struct MessageBubbleView: View {
     let onSaveFavorite: () -> Void
     let onTogglePin: () -> Void
     let onReact: (String) -> Void
+    let onTapFailed: () -> Void
+    let onPlayVoice: () -> Void
     let onOpenPhoto: (PhotoViewerItem) -> Void
     let onDownloadFile: (Attachment) -> Void
 
     @State private var swipeOffset: CGFloat = 0
     @State private var swipeTriggered = false
+    @State private var showDoubleTapHeart = false
+    @State private var revealedSensitive = false
 
     private let quickReactions = ["👍", "❤️", "😂", "😮", "🔥", "🎉"]
 
+    private var isCaptionlessPhoto: Bool {
+        !message.isRecalled
+            && message.attachment?.isImage == true
+            && message.content.isEmpty
+            && message.linkPreview == nil
+    }
+
     var body: some View {
         ZStack(alignment: .trailing) {
-            // Reply indicator revealed on swipe-left
             if swipeOffset < -6 {
                 Image(systemName: "arrowshape.turn.up.left.fill")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 30, height: 30)
                     .background(accentColor.opacity(min(1, abs(swipeOffset) / 48)), in: Circle())
-                    .scaleEffect(swipeTriggered ? 1.12 : min(1, abs(swipeOffset) / 46))
+                    .scaleEffect(swipeTriggered ? 1.14 : min(1, abs(swipeOffset) / 46))
                     .padding(.trailing, 14)
             }
 
             HStack(alignment: .bottom, spacing: 8) {
                 if isOutgoing {
-                    Spacer(minLength: 48)
+                    Spacer(minLength: 44)
+                    if message.deliveryState == .failed {
+                        Button {
+                            Haptics.warning()
+                            onTapFailed()
+                        } label: {
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .font(.title3)
+                                .foregroundStyle(.red)
+                        }
+                        .buttonStyle(TactilePressButtonStyle(scale: 0.9))
+                        .padding(.bottom, 4)
+                        .accessibilityLabel("消息发送失败，点击重试")
+                    }
                 } else if isGroup {
                     if showTail {
                         AvatarView(
@@ -59,19 +82,34 @@ struct MessageBubbleView: View {
                 }
 
                 VStack(alignment: isOutgoing ? .trailing : .leading, spacing: 4) {
-                    bubbleContent
-                        .background(
-                            BubbleShape(isOutgoing: isOutgoing, showTail: showTail)
-                                .fill(isOutgoing ? EchoColors.outgoingBubble : EchoColors.incomingBubble)
-                        )
-                        .overlay(
-                            BubbleShape(isOutgoing: isOutgoing, showTail: showTail)
-                                .stroke(isHighlighted ? accentColor : .clear, lineWidth: isHighlighted ? 2 : 0)
-                        )
-                        .shadow(color: .black.opacity(0.05), radius: 2, y: 1)
-                        .contextMenu {
-                            contextMenuItems
+                    ZStack {
+                        bubbleContent
+                            .background(
+                                BubbleShape(isOutgoing: isOutgoing, showTail: showTail)
+                                    .fill(isOutgoing ? EchoColors.outgoingBubble : EchoColors.incomingBubble)
+                            )
+                            .overlay(
+                                BubbleShape(isOutgoing: isOutgoing, showTail: showTail)
+                                    .stroke(isHighlighted ? accentColor : .clear, lineWidth: isHighlighted ? 2 : 0)
+                            )
+                            .shadow(color: .black.opacity(0.055), radius: 2.5, y: 1)
+                            .contextMenu {
+                                contextMenuItems
+                            }
+                            .onTapGesture(count: 2) {
+                                guard !message.isRecalled else { return }
+                                triggerQuickHeart()
+                            }
+
+                        if showDoubleTapHeart {
+                            Image(systemName: "heart.fill")
+                                .font(.system(size: 32, weight: .bold))
+                                .foregroundStyle(.pink)
+                                .shadow(color: .pink.opacity(0.45), radius: 8, y: 2)
+                                .transition(.scale(scale: 0.5).combined(with: .opacity))
+                                .allowsHitTesting(false)
                         }
+                    }
 
                     if !message.reactions.isEmpty && !message.isRecalled {
                         reactionsRow
@@ -79,7 +117,7 @@ struct MessageBubbleView: View {
                 }
 
                 if !isOutgoing {
-                    Spacer(minLength: 48)
+                    Spacer(minLength: 44)
                 }
             }
             .padding(.horizontal, 12)
@@ -95,12 +133,12 @@ struct MessageBubbleView: View {
                         swipeOffset = clamped
                         if clamped <= -48 && !swipeTriggered {
                             swipeTriggered = true
-                            Haptics.medium()
+                            Haptics.rigid()
                         }
                     }
                     .onEnded { _ in
                         let shouldReply = swipeTriggered
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                             swipeOffset = 0
                         }
                         swipeTriggered = false
@@ -109,6 +147,20 @@ struct MessageBubbleView: View {
                         }
                     }
             )
+        }
+    }
+
+    private func triggerQuickHeart() {
+        onReact("❤️")
+        Haptics.soft()
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.65)) {
+            showDoubleTapHeart = true
+        }
+        Task {
+            try? await Task.sleep(for: .milliseconds(520))
+            withAnimation(.easeOut(duration: 0.22)) {
+                showDoubleTapHeart = false
+            }
         }
     }
 
@@ -160,7 +212,8 @@ struct MessageBubbleView: View {
                             voice: voice,
                             attachment: att,
                             isOutgoing: isOutgoing,
-                            accentColor: accentColor
+                            accentColor: accentColor,
+                            onPlayStarted: onPlayVoice
                         )
                         .padding(.horizontal, 10)
                         .padding(.top, hasTopHeader ? 2 : 8)
@@ -169,6 +222,7 @@ struct MessageBubbleView: View {
                             photoAttachmentView(att)
                                 .padding(.top, hasTopHeader ? 4 : 3)
                                 .padding(.horizontal, 3)
+                                .padding(.bottom, isCaptionlessPhoto ? 3 : 0)
                         } else {
                             fileAttachmentView(att)
                                 .padding(.horizontal, 10)
@@ -177,9 +231,10 @@ struct MessageBubbleView: View {
                     }
 
                     if !message.content.isEmpty {
-                        Text(message.content)
+                        Text(RichMessageText.attributed(message.content, accentColor: accentColor))
                             .font(.system(size: 16))
                             .foregroundStyle(isOutgoing ? EchoColors.outgoingText : Color.primary)
+                            .tint(isOutgoing ? EchoColors.outgoingMeta : accentColor)
                             .textSelection(.enabled)
                             .padding(.horizontal, 12)
                             .padding(.top, (hasTopHeader || message.attachment != nil) ? 2 : 8)
@@ -190,11 +245,13 @@ struct MessageBubbleView: View {
                             .padding(.horizontal, 10)
                     }
                 }
-                .frame(maxWidth: hasPhoto ? 258 : 284, alignment: .leading)
+                .frame(maxWidth: hasPhoto ? 260 : 284, alignment: .leading)
 
-                metaRow
-                    .padding(.horizontal, 11)
-                    .padding(.bottom, 6)
+                if !isCaptionlessPhoto {
+                    metaRow(onMediaOverlay: false)
+                        .padding(.horizontal, 11)
+                        .padding(.bottom, 6)
+                }
             }
             .frame(minWidth: 72, alignment: .trailing)
         }
@@ -228,41 +285,76 @@ struct MessageBubbleView: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .frame(maxWidth: 230, alignment: .leading)
+            .frame(maxWidth: 234, alignment: .leading)
             .background((isOutgoing ? Color.black.opacity(0.06) : accentColor.opacity(0.08)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressButtonStyle(scale: 0.98))
     }
 
     private func photoAttachmentView(_ att: Attachment) -> some View {
-        Button {
+        let shouldBlur = att.isSensitive && !revealedSensitive
+        return Button {
+            if shouldBlur {
+                Haptics.light()
+                withAnimation(.easeOut(duration: 0.25)) {
+                    revealedSensitive = true
+                }
+                return
+            }
             guard let original = att.originalAbsoluteURL else { return }
             Haptics.light()
             onOpenPhoto(PhotoViewerItem(
                 id: att.id,
                 title: message.sender,
                 subtitle: DateFormatting.chatListTime(message.createdAt),
+                caption: message.content,
                 previewURL: att.previewAbsoluteURL,
                 originalURL: original,
                 fileName: att.fileName
             ))
         } label: {
-            CachedAsyncImage(url: att.previewAbsoluteURL, fallbackURL: att.originalAbsoluteURL) { image in
-                image
-                    .resizable()
-                    .scaledToFill()
-                    .frame(minWidth: 160, maxWidth: 252, minHeight: 130, maxHeight: 280)
-                    .clipped()
-            } placeholder: {
-                ZStack {
-                    Color(UIColor.secondarySystemFill)
-                    ProgressView()
+            ZStack(alignment: .bottomTrailing) {
+                CachedAsyncImage(url: att.previewAbsoluteURL, fallbackURL: att.originalAbsoluteURL) { image in
+                    image
+                        .resizable()
+                        .scaledToFill()
+                        .frame(minWidth: 168, maxWidth: 254, minHeight: 120, maxHeight: 280)
+                        .clipped()
+                } placeholder: {
+                    ZStack {
+                        Color(UIColor.secondarySystemFill)
+                        ProgressView()
+                    }
+                    .frame(width: 220, height: 170)
+                    .shimmering()
                 }
-                .frame(width: 220, height: 170)
+                .blur(radius: shouldBlur ? 22 : 0)
+
+                if shouldBlur {
+                    VStack(spacing: 6) {
+                        Image(systemName: "eye.slash.fill")
+                            .font(.title3)
+                        Text("敏感图片 · 点击查看")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.black.opacity(0.55), in: Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+
+                if isCaptionlessPhoto {
+                    metaRow(onMediaOverlay: true)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3.5)
+                        .background(.black.opacity(0.48), in: Capsule())
+                        .padding(7)
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressButtonStyle(scale: 0.985))
     }
 
     private func fileAttachmentView(_ att: Attachment) -> some View {
@@ -275,7 +367,7 @@ struct MessageBubbleView: View {
                     .fill(accentColor.opacity(0.16))
                     .frame(width: 42, height: 42)
                     .overlay {
-                        Image(systemName: att.isVideo ? "play.fill" : "doc.fill")
+                        Image(systemName: fileIconName(for: att))
                             .font(.body.weight(.semibold))
                             .foregroundStyle(accentColor)
                     }
@@ -300,7 +392,18 @@ struct MessageBubbleView: View {
             .frame(minWidth: 210, maxWidth: 256)
             .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressButtonStyle(scale: 0.98))
+    }
+
+    private func fileIconName(for att: Attachment) -> String {
+        if att.isVideo { return "play.fill" }
+        let ext = (att.fileName as NSString).pathExtension.lowercased()
+        switch ext {
+        case "pdf": return "doc.richtext.fill"
+        case "zip", "rar", "7z", "tar", "gz": return "doc.zipper"
+        case "apk": return "shippingbox.fill"
+        default: return "doc.fill"
+        }
     }
 
     private func linkPreviewCard(_ preview: LinkPreview) -> some View {
@@ -328,31 +431,38 @@ struct MessageBubbleView: View {
         }
     }
 
-    private var metaRow: some View {
-        HStack(spacing: 4) {
+    private func metaRow(onMediaOverlay: Bool) -> some View {
+        let fg: Color = if onMediaOverlay {
+            .white.opacity(0.92)
+        } else {
+            isOutgoing ? EchoColors.outgoingMeta : EchoColors.incomingMeta
+        }
+        return HStack(spacing: 4) {
             if message.isEdited {
                 Text("已编辑")
                     .font(.system(size: 10.5))
-                    .foregroundStyle(isOutgoing ? EchoColors.outgoingMeta : EchoColors.incomingMeta)
+                    .foregroundStyle(fg)
             }
             Text(DateFormatting.messageTime(message.createdAt))
                 .font(.system(size: 10.5))
                 .monospacedDigit()
-                .foregroundStyle(isOutgoing ? EchoColors.outgoingMeta : EchoColors.incomingMeta)
+                .foregroundStyle(fg)
 
             if isOutgoing {
-                deliveryIcon
+                deliveryIcon(onMediaOverlay: onMediaOverlay)
             }
         }
     }
 
     @ViewBuilder
-    private var deliveryIcon: some View {
+    private func deliveryIcon(onMediaOverlay: Bool) -> some View {
+        let normalColor: Color = onMediaOverlay ? .white : EchoColors.outgoingMeta
+        let readColor: Color = onMediaOverlay ? .cyan : accentColor
         switch message.deliveryState {
         case .sending:
             Image(systemName: "clock")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(EchoColors.outgoingMeta)
+                .foregroundStyle(normalColor)
         case .failed:
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 11))
@@ -365,7 +475,7 @@ struct MessageBubbleView: View {
                 }
             }
             .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(isReadByPeer ? accentColor : EchoColors.outgoingMeta)
+            .foregroundStyle(isReadByPeer ? readColor : normalColor)
         }
     }
 
@@ -383,6 +493,7 @@ struct MessageBubbleView: View {
                             Text("\(reaction.userIds.count)")
                                 .font(.caption2.weight(.semibold))
                                 .monospacedDigit()
+                                .contentTransition(.numericText())
                         }
                     }
                     .padding(.horizontal, 8)
@@ -391,9 +502,10 @@ struct MessageBubbleView: View {
                     .background(isMine ? accentColor : Color(UIColor.secondarySystemBackground), in: Capsule())
                     .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactilePressButtonStyle(scale: 0.92))
             }
         }
+        .animation(.spring(response: 0.28, dampingFraction: 0.8), value: message.reactions)
     }
 
     @ViewBuilder
@@ -446,12 +558,47 @@ struct MessageBubbleView: View {
     }
 }
 
+private enum RichMessageText {
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue | NSTextCheckingResult.CheckingType.phoneNumber.rawValue)
+
+    static func attributed(_ raw: String, accentColor: Color) -> AttributedString {
+        var attributed = AttributedString(raw)
+        let nsRange = NSRange(raw.startIndex..<raw.endIndex, in: raw)
+
+        if let detector {
+            for match in detector.matches(in: raw, options: [], range: nsRange) {
+                guard let swiftRange = Range(match.range, in: raw),
+                      let attrRange = Range(swiftRange, in: attributed) else { continue }
+                if let url = match.url {
+                    attributed[attrRange].link = url
+                    attributed[attrRange].underlineStyle = .single
+                } else if let phone = match.phoneNumber,
+                          let telURL = URL(string: "tel:\(phone.filter { $0.isNumber || $0 == "+" })") {
+                    attributed[attrRange].link = telURL
+                    attributed[attrRange].underlineStyle = .single
+                }
+            }
+        }
+
+        if let regex = try? NSRegularExpression(pattern: "(?<![\\w@])@[A-Za-z0-9_]{2,32}") {
+            for match in regex.matches(in: raw, options: [], range: nsRange) {
+                guard let swiftRange = Range(match.range, in: raw),
+                      let attrRange = Range(swiftRange, in: attributed) else { continue }
+                attributed[attrRange].foregroundColor = accentColor
+                attributed[attrRange].font = .system(size: 16, weight: .medium)
+            }
+        }
+        return attributed
+    }
+}
+
 private struct VoiceBubbleContent: View {
     let messageId: String
     let voice: VoiceNote
     let attachment: Attachment
     let isOutgoing: Bool
     let accentColor: Color
+    let onPlayStarted: () -> Void
 
     private let voiceManager = VoiceManager.shared
 
@@ -464,6 +611,7 @@ private struct VoiceBubbleContent: View {
             Button {
                 guard let url = attachment.originalAbsoluteURL else { return }
                 Haptics.light()
+                onPlayStarted()
                 Task { await voiceManager.togglePlay(messageId: messageId, url: url) }
             } label: {
                 Circle()
@@ -476,25 +624,43 @@ private struct VoiceBubbleContent: View {
                             .offset(x: isThisPlaying ? 0 : 1)
                     }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TactilePressButtonStyle(scale: 0.92))
 
             VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .center, spacing: 2) {
-                    let bars = sampledBars
-                    ForEach(Array(bars.enumerated()), id: \.offset) { idx, level in
-                        let ratio = Double(idx) / Double(max(1, bars.count))
-                        let filled = isThisPlaying && ratio <= voiceManager.playbackProgress
-                        RoundedRectangle(cornerRadius: 1.5)
-                            .fill(filled ? accentColor : Color.secondary.opacity(0.45))
-                            .frame(width: 2.5, height: max(4, CGFloat(level) / 31.0 * 22.0))
+                GeometryReader { geo in
+                    HStack(alignment: .center, spacing: 2) {
+                        let bars = sampledBars
+                        ForEach(Array(bars.enumerated()), id: \.offset) { idx, level in
+                            let ratio = Double(idx) / Double(max(1, bars.count))
+                            let filled = isThisPlaying && ratio <= voiceManager.playbackProgress
+                            RoundedRectangle(cornerRadius: 1.5)
+                                .fill(filled ? accentColor : Color.secondary.opacity(0.45))
+                                .frame(width: 2.5, height: max(4, CGFloat(level) / 31.0 * 22.0))
+                        }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onEnded { val in
+                                guard isThisPlaying, geo.size.width > 0 else { return }
+                                let progress = Double(val.location.x / geo.size.width)
+                                voiceManager.seek(messageId: messageId, progress: progress)
+                            }
+                    )
                 }
-                .frame(height: 22)
+                .frame(width: 132, height: 22)
 
                 HStack(spacing: 6) {
-                    Text(DateFormatting.formatDuration(ms: voice.durationMs))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    if isThisPlaying {
+                        Text("\(DateFormatting.formatDuration(ms: Int(voiceManager.playbackCurrentTime * 1000))) / \(DateFormatting.formatDuration(ms: voice.durationMs))")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(accentColor)
+                    } else {
+                        Text(DateFormatting.formatDuration(ms: voice.durationMs))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
                     if !isOutgoing && !voice.listened {
                         Circle()
                             .fill(accentColor)
@@ -503,7 +669,7 @@ private struct VoiceBubbleContent: View {
                 }
             }
         }
-        .frame(minWidth: 190)
+        .frame(minWidth: 196)
     }
 
     private var sampledBars: [Int] {

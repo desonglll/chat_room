@@ -32,32 +32,54 @@ private struct RootView: View {
             Group {
                 if appState.isBootstrapping {
                     VStack(spacing: 16) {
-                        Image(systemName: "paperplane.circle.fill")
-                            .font(.system(size: 64))
-                            .foregroundStyle(appState.accent.color)
+                        ZStack {
+                            Circle()
+                                .fill(appState.accent.color.gradient)
+                                .frame(width: 72, height: 72)
+                                .shadow(color: appState.accent.color.opacity(0.28), radius: 14, y: 6)
+                            Image(systemName: "paperplane.fill")
+                                .font(.system(size: 32, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .offset(x: -1, y: 1)
+                        }
                         ProgressView()
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color(UIColor.systemBackground))
                 } else if appState.isAuthenticated {
                     MainTabView()
+                        .transition(.opacity)
                 } else {
                     AuthView()
+                        .transition(.opacity)
                 }
             }
+            .animation(.easeOut(duration: 0.22), value: appState.isAuthenticated)
 
-            if let toast = appState.toastMessage {
-                Text(toast)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(.black.opacity(0.82), in: Capsule())
-                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
-                    .padding(.top, 12)
+            VStack(spacing: 8) {
+                if let banner = appState.inAppBanner {
+                    InAppNotificationBanner(
+                        banner: banner,
+                        onTap: {
+                            appState.dismissInAppBanner()
+                            appState.openChat(roomId: banner.roomId)
+                        },
+                        onDismiss: {
+                            appState.dismissInAppBanner()
+                        }
+                    )
                     .transition(.move(edge: .top).combined(with: .opacity))
-                    .zIndex(999)
+                }
+
+                if let toast = appState.toast {
+                    ToastBannerView(toast: toast) {
+                        appState.dismissToast()
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
+            .padding(.top, 8)
+            .zIndex(999)
         }
     }
 }

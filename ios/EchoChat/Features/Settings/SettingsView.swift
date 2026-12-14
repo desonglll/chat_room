@@ -10,6 +10,12 @@ struct SettingsView: View {
     @State private var cacheBytes: Int64 = 0
     @State private var isTestingPush = false
 
+    private var appVersionLabel: String {
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        return "Echo Chat iOS \(ver) (\(build)) · Pure Native SwiftUI"
+    }
+
     var body: some View {
         @Bindable var state = appState
 
@@ -17,6 +23,7 @@ struct SettingsView: View {
             if let user = appState.currentUser {
                 Section {
                     Button {
+                        Haptics.light()
                         showProfileEditor = true
                     } label: {
                         HStack(spacing: 15) {
@@ -112,6 +119,9 @@ struct SettingsView: View {
             }
 
             Section("外观主题") {
+                themeLivePreview
+                    .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+
                 Picker("深浅色模式", selection: $state.appearance) {
                     ForEach(EchoAppearance.allCases) { mode in
                         Text(mode.label).tag(mode)
@@ -125,11 +135,13 @@ struct SettingsView: View {
                         ForEach(EchoAccent.allCases) { accent in
                             Button {
                                 Haptics.selection()
-                                appState.accent = accent
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                    appState.accent = accent
+                                }
                             } label: {
                                 Circle()
                                     .fill(accent.color)
-                                    .frame(width: 30, height: 30)
+                                    .frame(width: 32, height: 32)
                                     .overlay {
                                         if appState.accent == accent {
                                             Image(systemName: "checkmark")
@@ -137,8 +149,9 @@ struct SettingsView: View {
                                                 .foregroundStyle(.white)
                                         }
                                     }
+                                    .scaleEffect(appState.accent == accent ? 1.08 : 1.0)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TactilePressButtonStyle(scale: 0.9))
                             .accessibilityLabel(accent.label)
                         }
                     }
@@ -146,7 +159,15 @@ struct SettingsView: View {
                 .padding(.vertical, 4)
             }
 
-            Section("存储与流量优化") {
+            Section("交互与流量优化") {
+                Toggle(isOn: $state.hapticsEnabled) {
+                    Label("触觉反馈（Haptics）", systemImage: "iphone.radiowaves.left.and.right")
+                }
+
+                Toggle(isOn: $state.compressPhotosByDefault) {
+                    Label("发送图片默认省流压缩", systemImage: "photo.badge.arrow.down")
+                }
+
                 HStack {
                     Label("本地图片缓存", systemImage: "internaldrive")
                     Spacer()
@@ -159,7 +180,7 @@ struct SettingsView: View {
                     MediaCache.shared.clearDiskCache()
                     cacheBytes = MediaCache.shared.diskCacheBytes()
                     Haptics.success()
-                    appState.showToast("已清理本地图片缓存")
+                    appState.showToast("已清理本地图片缓存", icon: "sparkles")
                 }
 
                 HStack {
@@ -182,6 +203,10 @@ struct SettingsView: View {
                         Spacer()
                     }
                 }
+            } footer: {
+                Text(appVersionLabel)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, 8)
             }
         }
         .listStyle(.insetGrouped)
@@ -209,16 +234,66 @@ struct SettingsView: View {
         }
     }
 
+    private var themeLivePreview: some View {
+        ZStack {
+            ChatCanvasBackground(accentColor: appState.accent.color)
+            VStack(spacing: 8) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("新配色看起来太舒服了！")
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                        Text("15:30")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(EchoColors.incomingBubble, in: BubbleShape(isOutgoing: false, showTail: true))
+                    .shadow(color: .black.opacity(0.05), radius: 2, y: 1)
+                    Spacer()
+                }
+
+                HStack {
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("纯原生 SwiftUI 丝滑质感 ✨")
+                            .font(.subheadline)
+                            .foregroundStyle(EchoColors.outgoingText)
+                        HStack(spacing: 3) {
+                            Text("15:31")
+                                .font(.caption2)
+                                .foregroundStyle(EchoColors.outgoingMeta)
+                            HStack(spacing: -4) {
+                                Image(systemName: "checkmark")
+                                Image(systemName: "checkmark")
+                            }
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(appState.accent.color)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(EchoColors.outgoingBubble, in: BubbleShape(isOutgoing: true, showTail: true))
+                    .shadow(color: .black.opacity(0.05), radius: 2, y: 1)
+                }
+            }
+            .padding(12)
+        }
+        .frame(height: 132)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
     private func sendTestPush() async {
         isTestingPush = true
         defer { isTestingPush = false }
         do {
             let res = try await appState.api.sendTestPush(token: appState.token, deviceToken: appState.apnsDeviceToken)
             Haptics.success()
-            appState.showToast("测试推送已发送（成功 \(res.sent)，失败 \(res.failed)）")
+            appState.showToast("测试推送已发送（成功 \(res.sent)，失败 \(res.failed)）", icon: "bell.badge.fill")
         } catch {
             Haptics.error()
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 }
@@ -262,7 +337,7 @@ private struct ProfileEditorSheet: View {
                                         Circle().stroke(avatarEmoji == emoji ? appState.accent.color : .clear, lineWidth: 2)
                                     )
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(TactilePressButtonStyle(scale: 0.92))
                             }
                         }
                         .padding(.vertical, 4)
@@ -303,7 +378,7 @@ private struct ProfileEditorSheet: View {
             dismiss()
         } catch {
             Haptics.error()
-            appState.showToast(error.localizedDescription)
+            appState.showToast(error.localizedDescription, icon: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 }
