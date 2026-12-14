@@ -1,0 +1,381 @@
+import Foundation
+import Observation
+import SwiftUI
+import UIKit
+import UserNotifications
+
+enum NotificationDetailLevel: String, CaseIterable, Identifiable {
+    case full
+    case senderOnly = "sender_only"
+    case minimal
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .full: "显示发送者与消息内容"
+        case .senderOnly: "仅显示发送者"
+        case .minimal: "仅提示有新消息"
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .full: "通知将展示发送者/群名与消息预览（已锁定群组永不推送）"
+        case .senderOnly: "隐藏正文内容，仅提示来自哪位联系人或群组"
+        case .minimal: "最高隐私保护，锁屏仅显示「收到一条新消息」"
+        }
+    }
+}
+
+@Observable
+final class AppState {
+    static let shared = AppState()
+
+    let api = APIClient()
+    let accountSocket = AccountSocket()
+
+    var isBootstrapping = true
+    var token: String = ""
+    var currentUser: User?
+
+    var conversations: [ConversationSummary] = []
+    var chatsById: [String: Chat] = [:]
+    var friends: [SocialUser] = []
+    var friendRequests: [FriendRequestView] = []
+    var userStatuses: [String: UserStatus] = [:]
+    var isLoadingChats = false
+
+    // Navigation & routing
+    var selectedTab: Int = 0
+    var navigationPath = NavigationPath()
+    var activeChatId: String?
+
+    // Appearance & push
+    var appearance: EchoAppearance {
+        didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "echo.appearance") }
+    }
+    var accent: EchoAccent {
+        didSet { UserDefaults.standard.set(accent.rawValue, forKey: "echo.accent") }
+    }
+    var pushDetailLevel: NotificationDetailLevel {
+        didSet {
+            UserDefaults.standard.set(pushDetailLevel.rawValue, forKey: "echo.pushDetail")
+            Task { await syncPushDetailLevel() }
+        }
+    }
+    var apnsDeviceToken: String?
+    var pushServerEnabled: Bool = false
+
+    // Lightweight banner toast
+    var toastMessage: String?
+    private var toastTask: Task<Void, Never>?
+
+    var isAuthenticated: Bool { !token.isEmpty && currentUser != nil }
+
+    var totalUnreadCount: Int {
+        conversations
+            .filter { !$0.preferences.isArchived && !$0.preferences.isMuted }
+            .reduce(0) { $0 + max(0, $1.unreadCount) }
+    }
+
+    private init() {
+        self.appearance = EchoAppearance(rawValue: UserDefaults.standard.string(forKey: "echo.appearance") ?? "") ?? .system
+        self.accent = EchoAccent(rawValue: UserDefaults.standard.string(forKey: "echo.accent") ?? "") ?? .telegramBlue
+        self.pushDetailLevel = NotificationDetailLevel(rawValue: UserDefaults.standard.string(forKey: "echo.pushDetail") ?? "") ?? .full
+
+        accountSocket.onFrame = { [weak self] frame in
+            self?.handleAccountFrame(frame)
+        }
+        accountSocket.onReconnected = { [weak self] in
+            Task { await self?.refreshConversations() }
+        }
+    }
+
+    func bootstrap() async {
+        isBootstrapping = true
+        defer { isBootstrapping = false }
+        if let savedToken = KeychainStore.get("auth_token"), !savedToken.isEmpty {
+            do {
+                let me = try await api.currentUser(token: savedToken)
+                token = savedToken
+                currentUser = me
+                await afterSignIn()
+            } catch APIError.unauthorized {
+                KeychainStore.remove("auth_token")
+                token = ""
+                currentUser = nil
+            } catch {
+                // Keep token if offline; allow retry.
+                token = savedToken
+            }
+        }
+    }
+
+    func signIn(session: AuthSession) async {
+        token = session.token
+        currentUser = session.user
+        KeychainStore.set(session.token, for: "auth_token")
+        Haptics.success()
+        await afterSignIn()
+    }
+
+    func signOut() async {
+        let currentToken = token
+        let deviceTok = apnsDeviceToken
+        accountSocket.stop()
+        if !currentToken.isEmpty {
+            if let deviceTok { await api.unregisterAPNsToken(token: currentToken, deviceToken: deviceTok) }
+            await api.logout(token: currentToken)
+        }
+        KeychainStore.remove("auth_token")
+        token = ""
+        currentUser = nil
+        conversations = []
+        chatsById = [:]
+        friends = []
+        friendRequests = []
+        navigationPath = NavigationPath()
+        activeChatId = nil
+        try? await UNUserNotificationCenter.current().setBadgeCount(0)
+    }
+
+    private func afterSignIn() async {
+        accountSocket.start(token: token)
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await self.refreshConversations() }
+            group.addTask { await self.refreshContacts() }
+            group.addTask { await self.setupPushNotifications() }
+        }
+    }
+
+    func refreshConversations() async {
+        guard !token.isEmpty else { return }
+        isLoadingChats = conversations.isEmpty
+        defer { isLoadingChats = false }
+        do {
+            async let convs = api.listConversations(token: token)
+            async let chats = api.listChats(token: token)
+            let (loadedConvs, loadedChats) = try await (convs, chats)
+            var chatMap: [String: Chat] = [:]
+            for c in loadedChats { chatMap[c.id] = c }
+            chatsById = chatMap
+            conversations = sortConversations(loadedConvs)
+            syncAppBadge()
+        } catch APIError.unauthorized {
+            await signOut()
+        } catch {
+            // Retain existing list when temporarily offline.
+        }
+    }
+
+    func refreshContacts() async {
+        guard !token.isEmpty else { return }
+        do {
+            async let f = api.listFriends(token: token)
+            async let reqs = api.listFriendRequests(token: token, direction: "incoming")
+            async let statuses = api.friendStatuses(token: token)
+            let (loadedFriends, loadedReqs, loadedStatuses) = try await (f, reqs, statuses)
+            friends = loadedFriends
+            friendRequests = loadedReqs
+            for entry in loadedStatuses { userStatuses[entry.userId] = entry.status }
+        } catch {
+            // Non-fatal.
+        }
+    }
+
+    func openChat(roomId: String) {
+        selectedTab = 0
+        if activeChatId == roomId { return }
+        navigationPath = NavigationPath()
+        navigationPath.append(roomId)
+    }
+
+    func showToast(_ message: String) {
+        toastTask?.cancel()
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
+            toastMessage = message
+        }
+        toastTask = Task {
+            try? await Task.sleep(for: .seconds(2.2))
+            if !Task.isCancelled {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    toastMessage = nil
+                }
+            }
+        }
+    }
+
+    func handleForegroundResume() {
+        guard isAuthenticated else { return }
+        accountSocket.reconnectNow()
+        Task {
+            await refreshConversations()
+            await refreshContacts()
+        }
+    }
+
+    // MARK: - APNs Push
+
+    func setupPushNotifications() async {
+        if let cfg = try? await api.pushConfig() {
+            pushServerEnabled = cfg.enabled && (cfg.apnsEnabled ?? true)
+        }
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        if settings.authorizationStatus == .notDetermined {
+            let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+            if granted { UIApplication.shared.registerForRemoteNotifications() }
+        } else if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
+            UIApplication.shared.registerForRemoteNotifications()
+        }
+        await registerAPNsIfReady()
+    }
+
+    func didReceiveAPNsToken(_ hexToken: String) {
+        apnsDeviceToken = hexToken
+        Task { await registerAPNsIfReady() }
+    }
+
+    private func registerAPNsIfReady() async {
+        guard !token.isEmpty, let deviceToken = apnsDeviceToken, !deviceToken.isEmpty else { return }
+        try? await api.registerAPNsToken(token: token, deviceToken: deviceToken, detailLevel: pushDetailLevel.rawValue)
+    }
+
+    private func syncPushDetailLevel() async {
+        guard !token.isEmpty, let deviceToken = apnsDeviceToken, !deviceToken.isEmpty else { return }
+        try? await api.updateAPNsDetailLevel(token: token, deviceToken: deviceToken, detailLevel: pushDetailLevel.rawValue)
+    }
+
+    // MARK: - Live Account Socket Handling
+
+    private func handleAccountFrame(_ frame: AccountServerFrame) {
+        switch frame {
+        case let .newMessage(event):
+            if let idx = conversations.firstIndex(where: { $0.roomId == event.roomId }) {
+                var row = conversations[idx]
+                row.lastActivityAt = event.timestamp
+                row.lastMessage = ConversationLastMessage(
+                    messageId: event.messageId,
+                    senderId: event.senderId,
+                    sender: event.sender,
+                    content: event.content,
+                    attachmentFileName: event.attachmentFileName,
+                    mediaKind: event.mediaKind,
+                    recalled: false,
+                    createdAt: event.timestamp
+                )
+                if activeChatId != event.roomId {
+                    row.unreadCount += 1
+                    scheduleLocalNotificationIfNeeded(event: event, row: row)
+                }
+                conversations[idx] = row
+                conversations = sortConversations(conversations)
+                syncAppBadge()
+            } else {
+                Task { await refreshConversations() }
+            }
+        case let .unreadCounts(items):
+            var hasUnknown = false
+            for entry in items {
+                if let idx = conversations.firstIndex(where: { $0.roomId == entry.roomId }) {
+                    conversations[idx].unreadCount = entry.unreadCount
+                    if let locked = entry.isLocked {
+                        conversations[idx].isLocked = locked
+                        conversations[idx].lockScope = entry.lockScope
+                    }
+                } else if entry.membershipStatus == "active" {
+                    hasUnknown = true
+                }
+            }
+            syncAppBadge()
+            if hasUnknown { Task { await refreshConversations() } }
+        case .signal:
+            Task {
+                await refreshConversations()
+                await refreshContacts()
+            }
+        }
+    }
+
+    private func scheduleLocalNotificationIfNeeded(event: AccountMessageEvent, row: ConversationSummary) {
+        guard !row.preferences.isMuted, !row.locked else { return }
+        let content = UNMutableNotificationContent()
+        switch pushDetailLevel {
+        case .full:
+            content.title = event.conversationKind == "direct" ? event.sender : event.conversationTitle
+            let bodyText = event.content.isEmpty ? (event.attachmentFileName ?? "发送了一条新消息") : event.content
+            content.body = event.conversationKind == "direct" ? bodyText : "\(event.sender): \(bodyText)"
+        case .senderOnly:
+            content.title = event.conversationKind == "direct" ? event.sender : event.conversationTitle
+            content.body = "发来一条新消息"
+        case .minimal:
+            content.title = "Echo Chat"
+            content.body = "你有一条新消息"
+        }
+        content.sound = .default
+        content.threadIdentifier = "chat:\(event.roomId)"
+        content.userInfo = ["room_id": event.roomId]
+        let req = UNNotificationRequest(identifier: "msg-\(event.messageId)", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(req)
+    }
+
+    func applyLatestLocalMessage(_ msg: ChatMessage, in roomId: String) {
+        guard let idx = conversations.firstIndex(where: { $0.roomId == roomId }) else { return }
+        var row = conversations[idx]
+        row.lastActivityAt = msg.createdAt
+        let mediaKind: String? = if msg.voice != nil {
+            "voice"
+        } else if let att = msg.attachment {
+            att.isImage ? "photo" : (att.isVideo ? "video" : "file")
+        } else {
+            nil
+        }
+        row.lastMessage = ConversationLastMessage(
+            messageId: msg.id,
+            senderId: msg.senderId,
+            sender: msg.sender,
+            content: msg.content,
+            attachmentFileName: msg.attachment?.fileName,
+            mediaKind: mediaKind,
+            recalled: msg.isRecalled,
+            createdAt: msg.createdAt
+        )
+        conversations[idx] = row
+        conversations = sortConversations(conversations)
+    }
+
+    func markConversationReadLocally(_ roomId: String) {
+        if let idx = conversations.firstIndex(where: { $0.roomId == roomId }), conversations[idx].unreadCount > 0 {
+            conversations[idx].unreadCount = 0
+            syncAppBadge()
+        }
+        clearDeliveredNotifications(for: roomId)
+    }
+
+    func clearDeliveredNotifications(for roomId: String) {
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { list in
+            let ids = list
+                .filter { $0.request.content.threadIdentifier == "chat:\(roomId)" }
+                .map(\.request.identifier)
+            if !ids.isEmpty {
+                center.removeDeliveredNotifications(withIdentifiers: ids)
+            }
+        }
+    }
+
+    func syncAppBadge() {
+        let count = totalUnreadCount
+        Task { try? await UNUserNotificationCenter.current().setBadgeCount(count) }
+    }
+
+    func sortConversations(_ list: [ConversationSummary]) -> [ConversationSummary] {
+        list.sorted { a, b in
+            if a.preferences.isPinned != b.preferences.isPinned {
+                return a.preferences.isPinned
+            }
+            return a.lastActivityAt > b.lastActivityAt
+        }
+    }
+}

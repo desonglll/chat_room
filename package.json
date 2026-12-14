@@ -11,9 +11,12 @@
     "format": "bun run -F '@tg/*' format",
     "build": "bun run -F '@tg/web' build",
     "boundary": "bun run -F '@tg/core' boundary",
+    "ios:generate": "cd ios && xcodegen generate",
+    "ios:open": "open ios/EchoChat.xcodeproj",
+    "ios:test": "xcodebuild -project ios/EchoChat.xcodeproj -scheme EchoChat -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath /tmp/echo-native-ios-derived CODE_SIGNING_ALLOWED=NO test",
     "mobile:install": "bun install --cwd mobile",
     "mobile:sync": "bun run --cwd mobile sync",
-    "mobile:ios:build": "bun run --cwd mobile build:ios:sim",
+    "mobile:ios:build": "xcodebuild -project ios/EchoChat.xcodeproj -scheme EchoChat -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/echo-native-ios-derived CODE_SIGNING_ALLOWED=NO build",
     "mobile:android:build": "bun run --cwd mobile build:android:debug",
     "mobile:android:test": "bun run --cwd mobile test:android"
   },
