@@ -64,6 +64,28 @@ export interface CapacitorPushPlugin {
   ): Promise<PluginListenerHandle>
 }
 
+export interface CapacitorLocalNotification {
+  id: number
+  title: string
+  body: string
+  channelId?: string
+  threadIdentifier?: string
+  group?: string
+  smallIcon?: string
+  sound?: string
+  extra?: Record<string, string>
+}
+
+export interface CapacitorLocalNotificationsPlugin {
+  checkPermissions(): Promise<{ display: 'prompt' | 'prompt-with-rationale' | 'granted' | 'denied' }>
+  requestPermissions(): Promise<{ display: 'prompt' | 'prompt-with-rationale' | 'granted' | 'denied' }>
+  schedule(options: { notifications: CapacitorLocalNotification[] }): Promise<{ notifications: Array<{ id: number }> }>
+  addListener(
+    event: 'localNotificationActionPerformed',
+    listener: (action: { notification: { extra?: Record<string, string> } }) => void,
+  ): Promise<PluginListenerHandle>
+}
+
 export interface CapacitorSharePlugin {
   canShare(): Promise<{ value: boolean }>
   share(options: { title?: string; text?: string; url?: string; dialogTitle?: string }): Promise<void>

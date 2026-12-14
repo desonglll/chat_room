@@ -86,6 +86,7 @@ impl FcmSender {
 
     pub(crate) async fn send(&self, device_token: &str, payload: &PushPayload) -> PushSendOutcome {
         let Ok(access_token) = self.access_token().await else {
+            tracing::warn!("FCM OAuth2 access token acquisition failed");
             return PushSendOutcome::Retryable;
         };
         let url = format!(
@@ -131,9 +132,16 @@ impl FcmSender {
             Ok(resp) => {
                 let status = resp.status();
                 let text = resp.text().await.unwrap_or_default();
-                classify_fcm_error(status, &text)
+                let outcome = classify_fcm_error(status, &text);
+                if outcome == PushSendOutcome::Retryable {
+                    tracing::warn!("FCM delivery failed with HTTP {status}");
+                }
+                outcome
             }
-            Err(_) => PushSendOutcome::Retryable,
+            Err(err) => {
+                tracing::warn!("FCM delivery transport error: {err}");
+                PushSendOutcome::Retryable
+            }
         }
     }
 }
@@ -152,9 +160,10 @@ impl ApnsSender {
     pub(crate) fn new(config: &ApnsPushConfig, timeout_secs: u64) -> anyhow::Result<Self> {
         let private_key = PKey::private_key_from_pem(config.private_key_pem().as_bytes())
             .map_err(|err| anyhow::anyhow!("invalid APNs P-256 private key PEM: {err}"))?;
+        // reqwest negotiates HTTP/2 over TLS ALPN automatically with the `http2` feature;
+        // do NOT set `http2_prior_knowledge()` on HTTPS endpoints because it skips ALPN.
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(timeout_secs))
-            .http2_prior_knowledge()
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
         let base_url = if config.sandbox {
@@ -190,6 +199,7 @@ impl ApnsSender {
 
     pub(crate) async fn send(&self, device_token: &str, payload: &PushPayload) -> PushSendOutcome {
         let Ok(jwt) = self.provider_jwt().await else {
+            tracing::warn!("APNs provider JWT signing failed");
             return PushSendOutcome::Retryable;
         };
         let url = format!("{}/3/device/{}", self.base_url, device_token);
@@ -225,9 +235,16 @@ impl ApnsSender {
             Ok(resp) => {
                 let status = resp.status();
                 let text = resp.text().await.unwrap_or_default();
-                classify_apns_error(status, &text)
+                let outcome = classify_apns_error(status, &text);
+                if outcome == PushSendOutcome::Retryable {
+                    tracing::warn!("APNs delivery failed with HTTP {status}");
+                }
+                outcome
             }
-            Err(_) => PushSendOutcome::Retryable,
+            Err(err) => {
+                tracing::warn!("APNs delivery transport error: {err}");
+                PushSendOutcome::Retryable
+            }
         }
     }
 }

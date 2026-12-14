@@ -6,6 +6,7 @@
  */
 import type { AccountMessageEvent, NotificationDetailLevel } from '@tg/core'
 import { chatListStore, isConversationMuted, settingsStore } from '@tg/core'
+import { isNativeApp } from '../../app/native/detect'
 import { awaitRegistration } from '../../app/pwa'
 import { t } from '../../i18n/index'
 
@@ -67,7 +68,17 @@ function formatMessageNotification(
   }
 }
 
-async function showOsNotification(title: string, body: string, url: string, tag: string): Promise<boolean> {
+async function showOsNotification(
+  title: string,
+  body: string,
+  url: string,
+  tag: string,
+  silent = false,
+): Promise<boolean> {
+  if (isNativeApp()) {
+    const { showNativeLocalNotification } = await import('../../app/native/nativePush')
+    return showNativeLocalNotification({ title, body, url, tag, silent })
+  }
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false
   const options: NotificationOptions = {
     body,
@@ -110,19 +121,15 @@ export function notifyIncomingMessage(
   const viewingSameChat = document.visibilityState === 'visible' && activeChatId === event.room_id
   if (viewingSameChat) return
 
-  playNotificationTone('default')
   const { title, body } = formatMessageNotification(event, settings.notificationDetailLevel)
   const url = `/chat/${event.room_id}?message=${event.message_id}`
+  if (!isNativeApp()) {
+    playNotificationTone('default')
+  }
   void showOsNotification(title, body, url, `chat:${event.room_id}`)
 }
 
 export async function sendLocalTestNotification(level: NotificationDetailLevel): Promise<boolean> {
-  if (typeof Notification === 'undefined') return false
-  if (Notification.permission === 'default') {
-    const permission = await Notification.requestPermission()
-    if (permission !== 'granted') return false
-  }
-  if (Notification.permission !== 'granted') return false
   const title = level === 'minimal' ? 'Echo Gate' : t('w.push.testTitle')
   const body =
     level === 'full'
@@ -130,6 +137,16 @@ export async function sendLocalTestNotification(level: NotificationDetailLevel):
       : level === 'sender_only'
         ? t('w.push.newMessageBody')
         : t('w.push.newMessageBody')
+  if (isNativeApp()) {
+    const { sendNativeLocalTestNotification } = await import('../../app/native/nativePush')
+    return sendNativeLocalTestNotification(title, body)
+  }
+  if (typeof Notification === 'undefined') return false
+  if (Notification.permission === 'default') {
+    const permission = await Notification.requestPermission()
+    if (permission !== 'granted') return false
+  }
+  if (Notification.permission !== 'granted') return false
   playNotificationTone('chime')
   return showOsNotification(title, body, '/', 'test:local')
 }

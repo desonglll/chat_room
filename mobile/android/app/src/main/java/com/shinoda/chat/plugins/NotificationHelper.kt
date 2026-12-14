@@ -42,7 +42,7 @@ object NotificationHelper {
             return
         }
         for (active in manager.activeNotifications) {
-            if (active.tag == tag) {
+            if (active.tag == tag || active.notification?.group == tag) {
                 manager.cancel(active.tag, active.id)
             }
         }

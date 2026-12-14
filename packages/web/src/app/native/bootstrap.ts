@@ -196,7 +196,7 @@ export function bootstrapNativeApp(deps: NativeBootstrapDeps): void {
   bindSecureSessionMirror(deps.authStore)
   bindAppEvents(deps)
   bindNetwork()
-  bindNativePushRouting(deps.navigate)
+  bindNativePushRouting(deps.navigate, deps.authStore)
   // Hide native splash smoothly on the next paint after React mounts.
   requestAnimationFrame(() => {
     void getNativePlugin<CapacitorSplashScreenPlugin>('SplashScreen')
