@@ -13,6 +13,7 @@
     "open:android": "bunx cap open android",
     "build:android:debug": "cd android && ./gradlew assembleDebug",
     "build:android:release": "cd android && ./gradlew bundleRelease",
+    "build:android:release-apk": "cd android && ./gradlew assembleRelease",
     "test:android": "cd android && ./gradlew testDebugUnitTest",
     "build:ios:sim": "xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build",
     "typecheck": "tsc --noEmit",

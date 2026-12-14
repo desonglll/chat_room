@@ -18,6 +18,7 @@
     "mobile:sync": "bun run --cwd mobile sync",
     "mobile:ios:build": "xcodebuild -project ios/EchoChat.xcodeproj -scheme EchoChat -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/echo-native-ios-derived CODE_SIGNING_ALLOWED=NO build",
     "mobile:android:build": "bun run --cwd mobile build:android:debug",
+    "mobile:android:release-apk": "bun run --cwd mobile sync:android && bun run --cwd mobile build:android:release-apk",
     "mobile:android:test": "bun run --cwd mobile test:android"
   },
   "devDependencies": {
