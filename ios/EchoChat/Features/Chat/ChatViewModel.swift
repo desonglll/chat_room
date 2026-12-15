@@ -11,6 +11,25 @@ struct LiveTypingState: Identifiable, Equatable, Sendable {
     var id: String { userId }
 }
 
+/// Precomputed immutable row model so 120Hz scrolling performs zero date parsing,
+/// zero dictionary allocations, and lets `MessageBubbleView` skip unchanged diffs via `Equatable`.
+struct ChatTimelineRow: Identifiable, Equatable, Sendable {
+    let index: Int
+    let message: ChatMessage
+    let isOutgoing: Bool
+    let showDayPill: Bool
+    let dayLabel: String
+    let showSenderHeader: Bool
+    let showTail: Bool
+    let samePrevSender: Bool
+    let timeText: String
+    let readSummary: MessageReadSummary?
+    let isPinned: Bool
+    let isHighlighted: Bool
+
+    var id: String { message.id }
+}
+
 @Observable
 final class ChatViewModel {
     let roomId: String
@@ -18,13 +37,22 @@ final class ChatViewModel {
     private let socket = ChatSocket()
     private let uploader = AttachmentUploader()
 
-    var messages: [ChatMessage] = []
+    var messages: [ChatMessage] = [] {
+        didSet { rebuildTimelineRows() }
+    }
+    var timelineRows: [ChatTimelineRow] = []
     var pins: [ChatPin] = []
-    var pinnedMessageIds: Set<String> = []
+    var pinnedMessageIds: Set<String> = [] {
+        didSet { rebuildTimelineRows() }
+    }
     var activePinIndex: Int = 0
     var members: [ChatMember] = []
-    var participants: [ChatMember] = []
-    var readReceipts: [String: String] = [:] // userId -> lastReadMessageId
+    var participants: [ChatMember] = [] {
+        didSet { rebuildTimelineRows() }
+    }
+    var readReceipts: [String: String] = [:] { // userId -> lastReadMessageId
+        didSet { rebuildTimelineRows() }
+    }
     var readTimestamps: [String: String] = [:] // userId -> ISO read_at
     var lockStatus: GroupLockStatus?
 
@@ -61,7 +89,9 @@ final class ChatViewModel {
     var searchResults: [ChatMessage] = []
     var activeSearchIndex: Int = 0
     var isSearching = false
-    var highlightedMessageId: String?
+    var highlightedMessageId: String? {
+        didSet { rebuildTimelineRows() }
+    }
 
     var isScrolledUp = false
     var unreadWhileScrolledUp = 0
@@ -92,6 +122,7 @@ final class ChatViewModel {
             self.pinnedMessageIds = Set(cachedPins.map(\.message.id))
             self.hasLoadedPinsOnce = true
         }
+        rebuildTimelineRows()
         self.socket.onStateChange = { [weak self] state in
             self?.connectionState = state
         }
@@ -831,10 +862,12 @@ final class ChatViewModel {
         case let .authOK(_, members, participants, receipts, statuses):
             self.members = members
             self.participants = participants
+            var nextReceipts = readReceipts
             for r in receipts {
-                readReceipts[r.userId] = r.messageId
+                nextReceipts[r.userId] = r.messageId
                 if let readAt = r.readAt { readTimestamps[r.userId] = readAt }
             }
+            readReceipts = nextReceipts
             for s in statuses { appState.userStatuses[s.userId] = s.status }
             isReplayingHistory = true
             replayBuffer.removeAll(keepingCapacity: true)
@@ -1007,14 +1040,98 @@ final class ChatViewModel {
         appState.markConversationReadLocally(roomId)
     }
 
-    private func mergeMessages(_ incoming: [ChatMessage]) {
-        for msg in incoming {
-            upsertMessage(msg, sortAfter: false)
+    private func rebuildTimelineRows() {
+        let count = messages.count
+        guard count > 0 else {
+            if !timelineRows.isEmpty { timelineRows = [] }
+            return
         }
-        messages.sort { a, b in
+        let myId = appState.currentUser?.id ?? ""
+        let direct = isDirect
+        let totalFromParticipants = participants.reduce(0) { $0 + ($1.userId != myId ? 1 : 0) }
+        let baseTotal = max(totalFromParticipants, direct ? 1 : max(0, (chat?.memberCount ?? 1) - 1))
+
+        var indexById: [String: Int] = [:]
+        indexById.reserveCapacity(count)
+        var dayKeys: [String] = []
+        dayKeys.reserveCapacity(count)
+        for idx in 0..<count {
+            let m = messages[idx]
+            indexById[m.id] = idx
+            dayKeys.append(DateFormatting.dayKey(m.createdAt))
+        }
+
+        // Precompute how many other readers have read up to each index in O(N + R).
+        var readerIndices: [Int] = []
+        readerIndices.reserveCapacity(readReceipts.count)
+        for (uid, readMsgId) in readReceipts where uid != myId {
+            if let rIdx = indexById[readMsgId] {
+                readerIndices.append(rIdx)
+            }
+        }
+
+        var rows: [ChatTimelineRow] = []
+        rows.reserveCapacity(count)
+        for idx in 0..<count {
+            let msg = messages[idx]
+            let dayKey = dayKeys[idx]
+            let prev = idx > 0 ? messages[idx - 1] : nil
+            let next = idx + 1 < count ? messages[idx + 1] : nil
+            let showDayPill = idx == 0 || dayKeys[idx - 1] != dayKey
+            let samePrevSender = !showDayPill && prev?.senderId == msg.senderId && prev?.sender == msg.sender
+            let sameNextSender = next != nil && dayKeys[idx + 1] == dayKey && next?.senderId == msg.senderId && next?.sender == msg.sender
+            let isMine = !myId.isEmpty && msg.senderId == myId
+
+            var summary: MessageReadSummary? = nil
+            if isMine && msg.deliveryState != .sending && msg.deliveryState != .failed {
+                var readCount = 0
+                for rIdx in readerIndices where rIdx >= idx {
+                    readCount += 1
+                }
+                let denom = max(baseTotal, readCount)
+                summary = MessageReadSummary(readCount: min(readCount, denom), totalRecipients: denom)
+            }
+
+            rows.append(ChatTimelineRow(
+                index: idx,
+                message: msg,
+                isOutgoing: isMine,
+                showDayPill: showDayPill,
+                dayLabel: showDayPill ? DateFormatting.daySectionLabel(msg.createdAt) : "",
+                showSenderHeader: !samePrevSender,
+                showTail: !sameNextSender,
+                samePrevSender: samePrevSender,
+                timeText: DateFormatting.messageTime(msg.createdAt),
+                readSummary: summary,
+                isPinned: pinnedMessageIds.contains(msg.id),
+                isHighlighted: highlightedMessageId == msg.id
+            ))
+        }
+        timelineRows = rows
+    }
+
+    private func mergeMessages(_ incoming: [ChatMessage]) {
+        guard !incoming.isEmpty else { return }
+        var copy = messages
+        for msg in incoming {
+            if let cid = msg.clientMessageId?.lowercased(),
+               let optIdx = copy.firstIndex(where: {
+                   $0.clientMessageId?.lowercased() == cid || $0.id.lowercased() == cid
+               }) {
+                copy[optIdx] = msg
+                continue
+            }
+            if let idx = copy.firstIndex(where: { $0.id == msg.id }) {
+                copy[idx] = msg
+                continue
+            }
+            copy.append(msg)
+        }
+        copy.sort { a, b in
             if a.createdAt != b.createdAt { return a.createdAt < b.createdAt }
             return a.id < b.id
         }
+        messages = copy
     }
 
     private func upsertMessage(_ incoming: ChatMessage, sortAfter: Bool = true) {

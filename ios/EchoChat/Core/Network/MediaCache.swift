@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import ImageIO
 import Photos
 import UIKit
 
@@ -21,17 +22,20 @@ private nonisolated final class RedirectAuthStripper: NSObject, URLSessionTaskDe
     }
 }
 
-/// High-performance two-tier native media cache (NSCache in-memory + persistent Caches/ disk)
-/// so scrolling chats and re-opening photos consumes ZERO repeat OSS egress traffic.
-final class MediaCache {
+/// High-performance two-tier native media cache (NSCache in-memory + persistent Caches/ disk).
+/// All disk I/O, ImageIO downsampling, and `preparingForDisplay()` decoding execute strictly
+/// off the MainActor so 120Hz ProMotion scrolling never stalls on image decompression.
+nonisolated final class MediaCache: @unchecked Sendable {
     static let shared = MediaCache()
 
     private let memory = NSCache<NSString, UIImage>()
     private let diskDir: URL
     private let downloadSession: URLSession
+    private let inFlightLock = NSLock()
+    private var inFlightTasks: [String: Task<UIImage?, Never>] = [:]
 
     private init() {
-        memory.countLimit = 240
+        memory.countLimit = 260
         memory.totalCostLimit = 96 * 1024 * 1024
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
         diskDir = caches.appendingPathComponent("EchoMediaCache", isDirectory: true)
@@ -44,30 +48,91 @@ final class MediaCache {
         downloadSession = URLSession(configuration: config, delegate: RedirectAuthStripper(), delegateQueue: nil)
     }
 
-    func cachedImage(for url: URL) -> UIImage? {
-        memory.object(forKey: url.absoluteString as NSString)
+    func cachedImage(for url: URL, maxPixelSize: Int? = nil) -> UIImage? {
+        memory.object(forKey: cacheKey(for: url, maxPixelSize: maxPixelSize))
     }
 
-    func image(for url: URL) async -> UIImage? {
-        let key = url.absoluteString as NSString
-        if let hit = memory.object(forKey: key) { return hit }
-        let path = diskPath(for: url)
-        if let data = try? Data(contentsOf: path), let img = UIImage(data: data) {
-            memory.setObject(img, forKey: key, cost: data.count)
-            return img
+    func image(for url: URL, maxPixelSize: Int? = nil) async -> UIImage? {
+        let keyString = cacheKeyString(for: url, maxPixelSize: maxPixelSize)
+        if let hit = memory.object(forKey: keyString as NSString) {
+            return hit
         }
-        do {
-            let (data, response) = try await downloadSession.data(from: url)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                  let img = UIImage(data: data) else {
-                return nil
+
+        let task: Task<UIImage?, Never> = inFlightLock.withLock {
+            if let existing = inFlightTasks[keyString] {
+                return existing
             }
-            memory.setObject(img, forKey: key, cost: data.count)
-            try? data.write(to: path, options: .atomic)
-            return img
-        } catch {
-            return nil
+            let created = Task.detached(priority: .userInitiated) { [self] () -> UIImage? in
+                defer {
+                    _ = self.inFlightLock.withLock {
+                        self.inFlightTasks.removeValue(forKey: keyString)
+                    }
+                }
+                let path = self.diskPath(for: url)
+                if let data = try? Data(contentsOf: path, options: .mappedIfSafe),
+                   let decoded = Self.decodeAndPrepare(data: data, maxPixelSize: maxPixelSize) {
+                    let cost = Self.imageCost(decoded)
+                    self.memory.setObject(decoded, forKey: keyString as NSString, cost: cost)
+                    return decoded
+                }
+                do {
+                    let (data, response) = try await self.downloadSession.data(from: url)
+                    guard let http = response as? HTTPURLResponse,
+                          (200...299).contains(http.statusCode),
+                          let decoded = Self.decodeAndPrepare(data: data, maxPixelSize: maxPixelSize) else {
+                        return nil
+                    }
+                    let cost = Self.imageCost(decoded)
+                    self.memory.setObject(decoded, forKey: keyString as NSString, cost: cost)
+                    try? data.write(to: path, options: .atomic)
+                    return decoded
+                } catch {
+                    return nil
+                }
+            }
+            inFlightTasks[keyString] = created
+            return created
         }
+
+        return await task.value
+    }
+
+    /// Downsamples via ImageIO (never expanding full 12MP pixels into RAM) and pre-decodes
+    /// off the main thread so UIKit/SwiftUI renders in a single GPU texture upload.
+    private static func decodeAndPrepare(data: Data, maxPixelSize: Int?) -> UIImage? {
+        if let maxPx = maxPixelSize, maxPx > 0 {
+            let sourceOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+            if let src = CGImageSourceCreateWithData(data as CFData, sourceOpts as CFDictionary) {
+                let thumbOpts: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceShouldCacheImmediately: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: maxPx,
+                ]
+                if let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts as CFDictionary) {
+                    let img = UIImage(cgImage: cg)
+                    return img.preparingForDisplay() ?? img
+                }
+            }
+        }
+        guard let img = UIImage(data: data) else { return nil }
+        return img.preparingForDisplay() ?? img
+    }
+
+    private static func imageCost(_ image: UIImage) -> Int {
+        guard let cg = image.cgImage else { return 64 * 1024 }
+        return cg.bytesPerRow * cg.height
+    }
+
+    private func cacheKeyString(for url: URL, maxPixelSize: Int?) -> String {
+        if let maxPixelSize, maxPixelSize > 0 {
+            return "\(url.absoluteString)#px\(maxPixelSize)"
+        }
+        return url.absoluteString
+    }
+
+    private func cacheKey(for url: URL, maxPixelSize: Int?) -> NSString {
+        cacheKeyString(for: url, maxPixelSize: maxPixelSize) as NSString
     }
 
     func downloadFile(from url: URL, fileName: String) async throws -> URL {

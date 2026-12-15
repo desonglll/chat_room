@@ -57,6 +57,7 @@ targets:
             CFBundleURLSchemes:
               - echochat
         ITSAppUsesNonExemptEncryption: false
+        CADisableMinimumFrameDurationOnPhone: true
     entitlements:
       path: EchoChat/App/EchoChat.entitlements
       properties:

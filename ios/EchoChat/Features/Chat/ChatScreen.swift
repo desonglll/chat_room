@@ -41,7 +41,36 @@ struct ChatScreen: View {
             } else {
                 VStack(spacing: 0) {
                     ZStack(alignment: .top) {
-                        chatTimeline
+                        ChatTimelineView(
+                            viewModel: viewModel,
+                            currentUserId: appState.currentUser?.id ?? "",
+                            accentColor: appState.accent.color,
+                            keyboard: keyboard,
+                            paginationArmed: $paginationArmed,
+                            pendingJumpMessageId: $pendingJumpMessageId,
+                            onReply: { msg in
+                                viewModel.beginReply(to: msg)
+                                isComposerFocused = true
+                            },
+                            onEdit: { msg in
+                                viewModel.beginEdit(msg)
+                                isComposerFocused = true
+                            },
+                            onForward: { forwardingMessage = $0 },
+                            onViewReadReceipts: { readReceiptsMessage = $0 },
+                            onTapFailed: { failedActionMessage = $0 },
+                            onOpenPhoto: { photo in
+                                let allPhotos = viewModel.photoGalleryItems
+                                if let idx = allPhotos.firstIndex(where: { $0.id == photo.id }) {
+                                    activeGallery = PhotoGallerySelection(items: allPhotos, initialIndex: idx)
+                                } else {
+                                    activeGallery = PhotoGallerySelection(items: [photo], initialIndex: 0)
+                                }
+                            },
+                            onDownloadFile: { att in
+                                Task { await downloadAndShareFile(att) }
+                            }
+                        )
 
                         VStack(spacing: 0) {
                             if viewModel.isSearchPresented {
@@ -70,48 +99,14 @@ struct ChatScreen: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Button {
-                    Haptics.light()
-                    showChatInfo = true
-                } label: {
-                    HStack(spacing: 9) {
-                        AvatarView(
-                            title: viewModel.title,
-                            avatarEmoji: viewModel.avatarEmoji,
-                            seed: viewModel.roomId,
-                            size: 34,
-                            isOnline: viewModel.isPeerOnline
-                        )
-                        VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 4) {
-                                Text(viewModel.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                if viewModel.isLocked {
-                                    Image(systemName: "lock.shield.fill")
-                                        .font(.caption2)
-                                        .foregroundStyle(.orange)
-                                }
-                            }
-                            HStack(spacing: 4) {
-                                if viewModel.isConnecting {
-                                    ProgressView()
-                                        .controlSize(.mini)
-                                }
-                                Text(viewModel.subtitle)
-                                    .font(.caption2)
-                                    .foregroundStyle(
-                                        (!viewModel.typingUsers.isEmpty || viewModel.isPeerOnline)
-                                            ? appState.accent.color
-                                            : Color.secondary
-                                    )
-                                    .lineLimit(1)
-                            }
-                        }
+                ChatNavigationTitleView(
+                    viewModel: viewModel,
+                    accentColor: appState.accent.color,
+                    onTap: {
+                        Haptics.light()
+                        showChatInfo = true
                     }
-                }
-                .buttonStyle(TactilePressButtonStyle(scale: 0.97))
+                )
             }
 
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -222,233 +217,6 @@ struct ChatScreen: View {
             Text(viewModel.isLocked
                  ? "解锁后，所有群成员将恢复查看历史消息与继续聊天的权限。"
                  : "锁定后将立即阻断所有人查看历史消息、发送消息及接收推送，避免群内私密内容泄露。此操作不是删除群组，仅群主本人可以解除锁定。")
-        }
-    }
-
-    private var chatTimeline: some View {
-        ScrollViewReader { proxy in
-            ZStack(alignment: .bottomTrailing) {
-                ScrollView {
-                    let topOverlayReserve: CGFloat = (viewModel.isSearchPresented ? 52 : 0) + (viewModel.currentPin != nil ? 46 : 0)
-                    let indexById = viewModel.messageIndexMap()
-                    LazyVStack(spacing: 3) {
-                        if viewModel.hasMoreHistory && paginationArmed && !viewModel.messages.isEmpty {
-                            HStack(spacing: 8) {
-                                if viewModel.isLoadingOlder {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                    Text("正在加载更早的消息…")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                } else {
-                                    Text("继续上滑加载更早消息")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .id("load-older-\(viewModel.messages.first?.id ?? "none")")
-                            .onAppear {
-                                Task { await loadOlderPreservingScroll(proxy: proxy) }
-                            }
-                        }
-
-                        if viewModel.isLoadingInitial && viewModel.messages.isEmpty {
-                            VStack(spacing: 12) {
-                                ProgressView()
-                                Text("同步历史消息…")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.top, 90)
-                        } else if viewModel.messages.isEmpty && viewModel.hasCompletedInitialLoad {
-                            ContentUnavailableView(
-                                "还没有消息",
-                                systemImage: "bubble.left.and.bubble.right",
-                                description: Text("发送第一条消息开始对话")
-                            )
-                            .padding(.top, 60)
-                        } else {
-                            ForEach(Array(viewModel.messages.enumerated()), id: \.element.id) { index, msg in
-                                let prev = index > 0 ? viewModel.messages[index - 1] : nil
-                                let next = index + 1 < viewModel.messages.count ? viewModel.messages[index + 1] : nil
-                                let showDayPill = prev == nil || DateFormatting.dayKey(prev?.createdAt) != DateFormatting.dayKey(msg.createdAt)
-                                let samePrevSender = !showDayPill && prev?.senderId == msg.senderId && prev?.sender == msg.sender
-                                let sameNextSender = next != nil && DateFormatting.dayKey(next?.createdAt) == DateFormatting.dayKey(msg.createdAt) && next?.senderId == msg.senderId && next?.sender == msg.sender
-                                let isMine = msg.senderId == appState.currentUser?.id
-
-                                if showDayPill {
-                                    Text(DateFormatting.daySectionLabel(msg.createdAt))
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 11)
-                                        .padding(.vertical, 4)
-                                        .background(EchoColors.servicePill, in: Capsule())
-                                        .padding(.vertical, 8)
-                                }
-
-                                MessageBubbleView(
-                                    message: msg,
-                                    isOutgoing: isMine,
-                                    isGroup: !viewModel.isDirect,
-                                    showSenderHeader: !samePrevSender,
-                                    showTail: !sameNextSender,
-                                    readSummary: viewModel.readSummary(for: msg, at: index, indexById: indexById),
-                                    isPinned: viewModel.pinnedMessageIds.contains(msg.id),
-                                    isHighlighted: viewModel.highlightedMessageId == msg.id,
-                                    currentUserId: appState.currentUser?.id ?? "",
-                                    accentColor: appState.accent.color,
-                                    onReply: {
-                                        viewModel.beginReply(to: msg)
-                                        isComposerFocused = true
-                                    },
-                                    onTapReplyTarget: { targetId in
-                                        scrollToMessage(targetId, proxy: proxy)
-                                    },
-                                    onEdit: {
-                                        viewModel.beginEdit(msg)
-                                        isComposerFocused = true
-                                    },
-                                    onRecall: { viewModel.recall(msg) },
-                                    onForward: { forwardingMessage = msg },
-                                    onSaveFavorite: { Task { await viewModel.saveToFavorites(msg) } },
-                                    onTogglePin: { Task { await viewModel.togglePin(msg) } },
-                                    onViewReadReceipts: {
-                                        readReceiptsMessage = msg
-                                    },
-                                    onReact: { emoji in viewModel.toggleReaction(emoji, on: msg) },
-                                    onTapFailed: { failedActionMessage = msg },
-                                    onPlayVoice: { viewModel.markVoiceListened(msg) },
-                                    onOpenPhoto: { photo in
-                                        let allPhotos = viewModel.photoGalleryItems
-                                        if let idx = allPhotos.firstIndex(where: { $0.id == photo.id }) {
-                                            activeGallery = PhotoGallerySelection(items: allPhotos, initialIndex: idx)
-                                        } else {
-                                            activeGallery = PhotoGallerySelection(items: [photo], initialIndex: 0)
-                                        }
-                                    },
-                                    onDownloadFile: { att in Task { await downloadAndShareFile(att) } }
-                                )
-                                .id(msg.id)
-                                .padding(.top, samePrevSender ? 1 : 6)
-                                .onAppear {
-                                    if index <= 4 && paginationArmed && viewModel.hasMoreHistory && !viewModel.isLoadingOlder {
-                                        Task { await loadOlderPreservingScroll(proxy: proxy) }
-                                    }
-                                }
-                            }
-                        }
-
-                        if !viewModel.liveTypingList.isEmpty {
-                            HStack {
-                                LiveTypingPreviewBubble(
-                                    entries: viewModel.liveTypingList,
-                                    isDirect: viewModel.isDirect,
-                                    accentColor: appState.accent.color
-                                )
-                                Spacer()
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.top, 6)
-                            .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottomLeading)))
-                        }
-
-                        Color.clear
-                            .frame(height: 6)
-                            .id("bottom-anchor")
-                            .onAppear {
-                                viewModel.isScrolledUp = false
-                                viewModel.unreadWhileScrolledUp = 0
-                                viewModel.markLatestReadIfAtBottom()
-                            }
-                            .onDisappear {
-                                if paginationArmed && !keyboard.isTransitioning {
-                                    viewModel.isScrolledUp = true
-                                }
-                            }
-                    }
-                    .padding(.top, 6 + topOverlayReserve)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .defaultScrollAnchor(.bottom)
-                .refreshable {
-                    await loadOlderPreservingScroll(proxy: proxy)
-                }
-                .onAppear {
-                    if !viewModel.messages.isEmpty {
-                        snapToBottomWithoutAnimation(proxy: proxy)
-                    }
-                }
-                .onChange(of: viewModel.hasCompletedInitialLoad) { _, completed in
-                    if completed {
-                        if !viewModel.isScrolledUp && !viewModel.messages.isEmpty {
-                            snapToBottomWithoutAnimation(proxy: proxy)
-                        }
-                        Task {
-                            try? await Task.sleep(for: .milliseconds(320))
-                            paginationArmed = true
-                        }
-                    }
-                }
-                .onChange(of: viewModel.messages.last?.id) { _, lastId in
-                    guard lastId != nil, paginationArmed else { return }
-                    if !viewModel.isScrolledUp || viewModel.messages.last?.senderId == appState.currentUser?.id {
-                        withAnimation(.spring(response: 0.26, dampingFraction: 0.9)) {
-                            proxy.scrollTo("bottom-anchor", anchor: .bottom)
-                        }
-                    }
-                }
-                .onChange(of: pendingJumpMessageId) { _, targetId in
-                    guard let targetId else { return }
-                    pendingJumpMessageId = nil
-                    scrollToMessage(targetId, proxy: proxy)
-                }
-                .onChange(of: keyboard.currentHeight) { _, newHeight in
-                    if newHeight > 0 && !viewModel.isScrolledUp {
-                        withAnimation(.easeOut(duration: keyboard.animationDuration)) {
-                            proxy.scrollTo("bottom-anchor", anchor: .bottom)
-                        }
-                    }
-                }
-
-                if viewModel.isScrolledUp {
-                    Button {
-                        Haptics.light()
-                        viewModel.unreadWhileScrolledUp = 0
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
-                            proxy.scrollTo("bottom-anchor", anchor: .bottom)
-                        }
-                    } label: {
-                        ZStack(alignment: .top) {
-                            Image(systemName: "chevron.down")
-                                .font(.subheadline.weight(.bold))
-                                .foregroundStyle(.primary)
-                                .frame(width: 42, height: 42)
-                                .background(.regularMaterial, in: Circle())
-                                .overlay(Circle().stroke(Color(UIColor.separator).opacity(0.35), lineWidth: 0.5))
-                                .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
-
-                            if viewModel.unreadWhileScrolledUp > 0 {
-                                Text("\(viewModel.unreadWhileScrolledUp)")
-                                    .font(.caption2.weight(.bold))
-                                    .monospacedDigit()
-                                    .contentTransition(.numericText())
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 6)
-                                    .frame(minWidth: 20, minHeight: 20)
-                                    .background(appState.accent.color, in: Capsule())
-                                    .offset(y: -11)
-                            }
-                        }
-                    }
-                    .buttonStyle(TactilePressButtonStyle(scale: 0.92))
-                    .padding(.trailing, 14)
-                    .padding(.bottom, 14)
-                    .transition(.scale(scale: 0.85).combined(with: .opacity))
-                    .accessibilityLabel("回到底部")
-                }
-            }
         }
     }
 
@@ -683,6 +451,257 @@ struct ChatScreen: View {
         }
     }
 
+    private func downloadAndShareFile(_ attachment: Attachment) async {
+        guard let url = attachment.originalAbsoluteURL else { return }
+        appState.showToast("正在下载 \(attachment.fileName)…", icon: "arrow.down.circle.fill")
+        do {
+            let localURL = try await MediaCache.shared.downloadFile(from: url, fileName: attachment.fileName)
+            Haptics.success()
+            downloadedShareFile = DownloadedFileWrapper(url: localURL)
+        } catch {
+            Haptics.error()
+            appState.showToast("下载失败：\(error.localizedDescription)", icon: "exclamationmark.triangle.fill", tint: .red)
+        }
+    }
+}
+
+/// Isolated navigation title so live typing, presence, or connecting indicator updates
+/// never invalidate `ChatScreen`'s body or the message timeline.
+private struct ChatNavigationTitleView: View {
+    let viewModel: ChatViewModel
+    let accentColor: Color
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 9) {
+                AvatarView(
+                    title: viewModel.title,
+                    avatarEmoji: viewModel.avatarEmoji,
+                    seed: viewModel.roomId,
+                    size: 34,
+                    isOnline: viewModel.isPeerOnline
+                )
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(viewModel.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        if viewModel.isLocked {
+                            Image(systemName: "lock.shield.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    HStack(spacing: 4) {
+                        if viewModel.isConnecting {
+                            ProgressView()
+                                .controlSize(.mini)
+                        }
+                        Text(viewModel.subtitle)
+                            .font(.caption2)
+                            .foregroundStyle(
+                                (!viewModel.typingUsers.isEmpty || viewModel.isPeerOnline)
+                                    ? accentColor
+                                    : Color.secondary
+                            )
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .buttonStyle(TactilePressButtonStyle(scale: 0.97))
+    }
+}
+
+/// Dedicated 120Hz timeline view: reads only precomputed `timelineRows` and never observes
+/// composer draft text, presence counts, or typing updates directly.
+private struct ChatTimelineView: View {
+    let viewModel: ChatViewModel
+    let currentUserId: String
+    let accentColor: Color
+    let keyboard: KeyboardSyncObserver
+
+    @Binding var paginationArmed: Bool
+    @Binding var pendingJumpMessageId: String?
+
+    let onReply: (ChatMessage) -> Void
+    let onEdit: (ChatMessage) -> Void
+    let onForward: (ChatMessage) -> Void
+    let onViewReadReceipts: (ChatMessage) -> Void
+    let onTapFailed: (ChatMessage) -> Void
+    let onOpenPhoto: (PhotoViewerItem) -> Void
+    let onDownloadFile: (Attachment) -> Void
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ZStack(alignment: .bottomTrailing) {
+                ScrollView {
+                    let rows = viewModel.timelineRows
+                    let isGroup = !viewModel.isDirect
+                    let topOverlayReserve: CGFloat = (viewModel.isSearchPresented ? 52 : 0) + (viewModel.currentPin != nil ? 46 : 0)
+
+                    LazyVStack(spacing: 3) {
+                        if viewModel.hasMoreHistory && paginationArmed && !rows.isEmpty {
+                            HStack(spacing: 8) {
+                                if viewModel.isLoadingOlder {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                    Text("正在加载更早的消息…")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    Text("继续上滑加载更早消息")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .id("load-older-\(rows.first?.id ?? "none")")
+                            .onAppear {
+                                Task { await loadOlderPreservingScroll(proxy: proxy) }
+                            }
+                        }
+
+                        if viewModel.isLoadingInitial && rows.isEmpty {
+                            VStack(spacing: 12) {
+                                ProgressView()
+                                Text("同步历史消息…")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.top, 90)
+                        } else if rows.isEmpty && viewModel.hasCompletedInitialLoad {
+                            ContentUnavailableView(
+                                "还没有消息",
+                                systemImage: "bubble.left.and.bubble.right",
+                                description: Text("发送第一条消息开始对话")
+                            )
+                            .padding(.top, 60)
+                        } else {
+                            ForEach(rows) { row in
+                                if row.showDayPill {
+                                    Text(row.dayLabel)
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 11)
+                                        .padding(.vertical, 4)
+                                        .background(EchoColors.servicePill, in: Capsule())
+                                        .padding(.vertical, 8)
+                                }
+
+                                let msg = row.message
+                                MessageBubbleView(
+                                    row: row,
+                                    isGroup: isGroup,
+                                    currentUserId: currentUserId,
+                                    accentColor: accentColor,
+                                    onReply: { onReply(msg) },
+                                    onTapReplyTarget: { targetId in
+                                        scrollToMessage(targetId, proxy: proxy)
+                                    },
+                                    onEdit: { onEdit(msg) },
+                                    onRecall: { viewModel.recall(msg) },
+                                    onForward: { onForward(msg) },
+                                    onSaveFavorite: { Task { await viewModel.saveToFavorites(msg) } },
+                                    onTogglePin: { Task { await viewModel.togglePin(msg) } },
+                                    onViewReadReceipts: { onViewReadReceipts(msg) },
+                                    onReact: { emoji in viewModel.toggleReaction(emoji, on: msg) },
+                                    onTapFailed: { onTapFailed(msg) },
+                                    onPlayVoice: { viewModel.markVoiceListened(msg) },
+                                    onOpenPhoto: onOpenPhoto,
+                                    onDownloadFile: onDownloadFile
+                                )
+                                .equatable()
+                                .id(row.id)
+                                .padding(.top, row.samePrevSender ? 1 : 6)
+                                .onAppear {
+                                    if row.index <= 4 && paginationArmed && viewModel.hasMoreHistory && !viewModel.isLoadingOlder {
+                                        Task { await loadOlderPreservingScroll(proxy: proxy) }
+                                    }
+                                }
+                            }
+                        }
+
+                        ChatLiveTypingRow(viewModel: viewModel, accentColor: accentColor)
+
+                        Color.clear
+                            .frame(height: 6)
+                            .id("bottom-anchor")
+                            .onAppear {
+                                if viewModel.isScrolledUp {
+                                    viewModel.isScrolledUp = false
+                                }
+                                if viewModel.unreadWhileScrolledUp != 0 {
+                                    viewModel.unreadWhileScrolledUp = 0
+                                }
+                                viewModel.markLatestReadIfAtBottom()
+                            }
+                            .onDisappear {
+                                if paginationArmed && !keyboard.isTransitioning && !viewModel.isScrolledUp {
+                                    viewModel.isScrolledUp = true
+                                }
+                            }
+                    }
+                    .padding(.top, 6 + topOverlayReserve)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .defaultScrollAnchor(.bottom)
+                .refreshable {
+                    await loadOlderPreservingScroll(proxy: proxy)
+                }
+                .onAppear {
+                    if !viewModel.timelineRows.isEmpty {
+                        snapToBottomWithoutAnimation(proxy: proxy)
+                    }
+                }
+                .onChange(of: viewModel.hasCompletedInitialLoad) { _, completed in
+                    if completed {
+                        if !viewModel.isScrolledUp && !viewModel.timelineRows.isEmpty {
+                            snapToBottomWithoutAnimation(proxy: proxy)
+                        }
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(320))
+                            paginationArmed = true
+                        }
+                    }
+                }
+                .onChange(of: viewModel.timelineRows.last?.id) { _, lastId in
+                    guard lastId != nil, paginationArmed else { return }
+                    if !viewModel.isScrolledUp || viewModel.timelineRows.last?.isOutgoing == true {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.9)) {
+                            proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                        }
+                    }
+                }
+                .onChange(of: pendingJumpMessageId) { _, targetId in
+                    guard let targetId else { return }
+                    pendingJumpMessageId = nil
+                    scrollToMessage(targetId, proxy: proxy)
+                }
+                .onChange(of: keyboard.currentHeight) { _, newHeight in
+                    if newHeight > 0 && !viewModel.isScrolledUp {
+                        withAnimation(.easeOut(duration: keyboard.animationDuration)) {
+                            proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                        }
+                    }
+                }
+
+                ChatScrollToBottomOverlay(
+                    viewModel: viewModel,
+                    accentColor: accentColor,
+                    onScrollToBottom: {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
+                            proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                        }
+                    }
+                )
+            }
+        }
+    }
+
     private func snapToBottomWithoutAnimation(proxy: ScrollViewProxy) {
         var tx = Transaction()
         tx.disablesAnimations = true
@@ -712,17 +731,71 @@ struct ChatScreen: View {
             }
         }
     }
+}
 
-    private func downloadAndShareFile(_ attachment: Attachment) async {
-        guard let url = attachment.originalAbsoluteURL else { return }
-        appState.showToast("正在下载 \(attachment.fileName)…", icon: "arrow.down.circle.fill")
-        do {
-            let localURL = try await MediaCache.shared.downloadFile(from: url, fileName: attachment.fileName)
-            Haptics.success()
-            downloadedShareFile = DownloadedFileWrapper(url: localURL)
-        } catch {
-            Haptics.error()
-            appState.showToast("下载失败：\(error.localizedDescription)", icon: "exclamationmark.triangle.fill", tint: .red)
+/// Isolated observer for peer live typing preview so 180ms draft bursts never re-diff the message list.
+private struct ChatLiveTypingRow: View {
+    let viewModel: ChatViewModel
+    let accentColor: Color
+
+    var body: some View {
+        let entries = viewModel.liveTypingList
+        if !entries.isEmpty {
+            HStack {
+                LiveTypingPreviewBubble(
+                    entries: entries,
+                    isDirect: viewModel.isDirect,
+                    accentColor: accentColor
+                )
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 6)
+            .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottomLeading)))
+        }
+    }
+}
+
+/// Isolated observer for the scroll-to-bottom FAB so crossing the bottom anchor never invalidates the LazyVStack.
+private struct ChatScrollToBottomOverlay: View {
+    let viewModel: ChatViewModel
+    let accentColor: Color
+    let onScrollToBottom: () -> Void
+
+    var body: some View {
+        if viewModel.isScrolledUp {
+            Button {
+                Haptics.light()
+                viewModel.unreadWhileScrolledUp = 0
+                onScrollToBottom()
+            } label: {
+                ZStack(alignment: .top) {
+                    Image(systemName: "chevron.down")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 42, height: 42)
+                        .background(.regularMaterial, in: Circle())
+                        .overlay(Circle().stroke(Color(UIColor.separator).opacity(0.35), lineWidth: 0.5))
+                        .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
+
+                    if viewModel.unreadWhileScrolledUp > 0 {
+                        Text("\(viewModel.unreadWhileScrolledUp)")
+                            .font(.caption2.weight(.bold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .frame(minWidth: 20, minHeight: 20)
+                            .background(accentColor, in: Capsule())
+                            .offset(y: -11)
+                    }
+                }
+            }
+            .buttonStyle(TactilePressButtonStyle(scale: 0.92))
+            .padding(.trailing, 14)
+            .padding(.bottom, 14)
+            .transition(.scale(scale: 0.85).combined(with: .opacity))
+            .accessibilityLabel("回到底部")
         }
     }
 }

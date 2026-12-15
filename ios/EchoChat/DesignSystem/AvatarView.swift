@@ -25,7 +25,7 @@ struct AvatarView: View {
         ZStack(alignment: .bottomTrailing) {
             Group {
                 if isImagePath, let url = EchoConfig.resolveURL(avatarEmoji) {
-                    CachedAsyncImage(url: url) { image in
+                    CachedAsyncImage(url: url, maxPixelSize: Int(size * 3)) { image in
                         image.resizable().scaledToFill()
                     } placeholder: {
                         fallbackCircle

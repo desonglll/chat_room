@@ -96,6 +96,7 @@ struct ChatCanvasBackground: View {
                 )
             }
         }
+        .drawingGroup(opaque: true)
         .ignoresSafeArea()
     }
 }

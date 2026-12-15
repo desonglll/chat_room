@@ -1,15 +1,9 @@
 import SwiftUI
 import UIKit
 
-struct MessageBubbleView: View {
-    let message: ChatMessage
-    let isOutgoing: Bool
+struct MessageBubbleView: View, Equatable {
+    let row: ChatTimelineRow
     let isGroup: Bool
-    let showSenderHeader: Bool
-    let showTail: Bool
-    let readSummary: MessageReadSummary?
-    let isPinned: Bool
-    let isHighlighted: Bool
     let currentUserId: String
     let accentColor: Color
 
@@ -26,6 +20,22 @@ struct MessageBubbleView: View {
     let onPlayVoice: () -> Void
     let onOpenPhoto: (PhotoViewerItem) -> Void
     let onDownloadFile: (Attachment) -> Void
+
+    static func == (lhs: MessageBubbleView, rhs: MessageBubbleView) -> Bool {
+        lhs.row == rhs.row
+            && lhs.isGroup == rhs.isGroup
+            && lhs.currentUserId == rhs.currentUserId
+            && lhs.accentColor == rhs.accentColor
+    }
+
+    private var message: ChatMessage { row.message }
+    private var isOutgoing: Bool { row.isOutgoing }
+    private var showSenderHeader: Bool { row.showSenderHeader }
+    private var showTail: Bool { row.showTail }
+    private var readSummary: MessageReadSummary? { row.readSummary }
+    private var isPinned: Bool { row.isPinned }
+    private var isHighlighted: Bool { row.isHighlighted }
+    private var timeText: String { row.timeText }
 
     @State private var swipeOffset: CGFloat = 0
     @State private var swipeTriggered = false
@@ -61,7 +71,7 @@ struct MessageBubbleView: View {
         var spacerText = " \u{00A0}"
         if isPinned { spacerText += "★\u{00A0}" }
         if message.editedAt != nil { spacerText += "已编辑\u{00A0}" }
-        spacerText += DateFormatting.messageTime(message.createdAt)
+        spacerText += timeText
         if let badge = groupReadBadge { spacerText += "\u{00A0}\(badge)" }
         if isOutgoing { spacerText += "\u{00A0}✓✓" }
         var suffix = AttributedString(spacerText)
@@ -121,9 +131,11 @@ struct MessageBubbleView: View {
                             )
                             .overlay(
                                 BubbleShape(isOutgoing: isOutgoing, showTail: showTail)
-                                    .stroke(isHighlighted ? accentColor : .clear, lineWidth: isHighlighted ? 2 : 0)
+                                    .stroke(
+                                        isHighlighted ? accentColor : Color.primary.opacity(0.055),
+                                        lineWidth: isHighlighted ? 2 : 0.5
+                                    )
                             )
-                            .shadow(color: .black.opacity(0.055), radius: 2.5, y: 1)
                             .contextMenu {
                                 contextMenuItems
                             }
@@ -136,7 +148,6 @@ struct MessageBubbleView: View {
                             Image(systemName: "heart.fill")
                                 .font(.system(size: 32, weight: .bold))
                                 .foregroundStyle(.pink)
-                                .shadow(color: .pink.opacity(0.45), radius: 8, y: 2)
                                 .transition(.scale(scale: 0.5).combined(with: .opacity))
                                 .allowsHitTesting(false)
                         }
@@ -153,31 +164,30 @@ struct MessageBubbleView: View {
             }
             .padding(.horizontal, 12)
             .offset(x: swipeOffset)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 20, coordinateSpace: .local)
-                    .onChanged { value in
-                        guard !message.isRecalled else { return }
-                        let dx = value.translation.width
-                        let dy = value.translation.height
-                        guard dx < 0, abs(dx) > abs(dy) * 1.4 else { return }
-                        let clamped = max(-72, dx * 0.72)
-                        swipeOffset = clamped
-                        if clamped <= -48 && !swipeTriggered {
-                            swipeTriggered = true
-                            Haptics.rigid()
+            .background {
+                if !message.isRecalled {
+                    HorizontalLeftSwipeInstaller(
+                        onChanged: { dx in
+                            let clamped = max(-72, dx * 0.72)
+                            swipeOffset = clamped
+                            if clamped <= -48 && !swipeTriggered {
+                                swipeTriggered = true
+                                Haptics.rigid()
+                            }
+                        },
+                        onEnded: {
+                            let shouldReply = swipeTriggered
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                                swipeOffset = 0
+                            }
+                            swipeTriggered = false
+                            if shouldReply {
+                                onReply()
+                            }
                         }
-                    }
-                    .onEnded { _ in
-                        let shouldReply = swipeTriggered
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                            swipeOffset = 0
-                        }
-                        swipeTriggered = false
-                        if shouldReply {
-                            onReply()
-                        }
-                    }
-            )
+                    )
+                }
+            }
         }
     }
 
@@ -328,7 +338,7 @@ struct MessageBubbleView: View {
             .frame(maxWidth: 234, alignment: .leading)
             .background((isOutgoing ? Color.black.opacity(0.06) : accentColor.opacity(0.08)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(TactilePressButtonStyle(scale: 0.98))
+        .buttonStyle(.plain)
     }
 
     private func photoAttachmentView(_ att: Attachment) -> some View {
@@ -354,7 +364,11 @@ struct MessageBubbleView: View {
             ))
         } label: {
             ZStack(alignment: .bottomTrailing) {
-                CachedAsyncImage(url: att.previewAbsoluteURL, fallbackURL: att.originalAbsoluteURL) { image in
+                CachedAsyncImage(
+                    url: att.previewAbsoluteURL,
+                    fallbackURL: att.originalAbsoluteURL,
+                    maxPixelSize: 720
+                ) { image in
                     image
                         .resizable()
                         .scaledToFill()
@@ -395,7 +409,7 @@ struct MessageBubbleView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(TactilePressButtonStyle(scale: 0.985))
+        .buttonStyle(.plain)
     }
 
     private func fileAttachmentView(_ att: Attachment) -> some View {
@@ -433,7 +447,7 @@ struct MessageBubbleView: View {
             .frame(minWidth: 210, maxWidth: 256)
             .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(TactilePressButtonStyle(scale: 0.98))
+        .buttonStyle(.plain)
     }
 
     private func fileIconName(for att: Attachment) -> String {
@@ -484,7 +498,7 @@ struct MessageBubbleView: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(fg)
             }
-            Text(DateFormatting.messageTime(message.createdAt))
+            Text(timeText)
                 .font(.system(size: 10.5))
                 .monospacedDigit()
                 .foregroundStyle(fg)
@@ -554,19 +568,17 @@ struct MessageBubbleView: View {
                             Text("\(reaction.userIds.count)")
                                 .font(.caption2.weight(.semibold))
                                 .monospacedDigit()
-                                .contentTransition(.numericText())
                         }
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .foregroundStyle(isMine ? .white : .primary)
                     .background(isMine ? accentColor : Color(UIColor.secondarySystemBackground), in: Capsule())
-                    .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
+                    .overlay(Capsule().stroke(Color.primary.opacity(isMine ? 0 : 0.08), lineWidth: 0.5))
                 }
-                .buttonStyle(TactilePressButtonStyle(scale: 0.92))
+                .buttonStyle(.plain)
             }
         }
-        .animation(.spring(response: 0.28, dampingFraction: 0.8), value: message.reactions)
     }
 
     @ViewBuilder
@@ -625,13 +637,84 @@ struct MessageBubbleView: View {
     }
 }
 
+/// UIKit pan recognizer that rejects vertical scroll gestures BEFORE beginning
+/// (`gestureRecognizerShouldBegin`), so `UIScrollView` runs on its full 120Hz hardware
+/// ProMotion path with zero gesture contention during vertical scrolling.
+private struct HorizontalLeftSwipeInstaller: UIViewRepresentable {
+    let onChanged: (CGFloat) -> Void
+    let onEnded: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onChanged: onChanged, onEnded: onEnded)
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = true
+        view.isMultipleTouchEnabled = false
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
+        pan.delegate = context.coordinator
+        pan.cancelsTouchesInView = false
+        view.addGestureRecognizer(pan)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onChanged = onChanged
+        context.coordinator.onEnded = onEnded
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onChanged: (CGFloat) -> Void
+        var onEnded: () -> Void
+
+        init(onChanged: @escaping (CGFloat) -> Void, onEnded: @escaping () -> Void) {
+            self.onChanged = onChanged
+            self.onEnded = onEnded
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let v = pan.velocity(in: pan.view)
+            return v.x < -30 && abs(v.x) > abs(v.y) * 1.6
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            false
+        }
+
+        @objc func handlePan(_ pan: UIPanGestureRecognizer) {
+            switch pan.state {
+            case .began, .changed:
+                let dx = pan.translation(in: pan.view).x
+                if dx < 0 { onChanged(dx) }
+            case .ended, .cancelled, .failed:
+                onEnded()
+            default:
+                break
+            }
+        }
+    }
+}
+
 private enum RichMessageText {
     private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue | NSTextCheckingResult.CheckingType.phoneNumber.rawValue)
     private static let mentionRegex = try? NSRegularExpression(pattern: "(?<![\\w@])@[A-Za-z0-9_]{2,32}")
     private static var cache: [String: AttributedString] = [:]
-    private static let maxCacheEntries = 400
+    private static let maxCacheEntries = 600
 
     static func attributed(_ raw: String, accentColor: Color) -> AttributedString {
+        // Fast path: 90%+ of chat messages contain no URL, email, phone number, or @mention.
+        let needsMention = raw.contains("@")
+        let needsDetector = raw.contains(".") || raw.contains("://") || hasLongDigitRun(raw)
+        if !needsMention && !needsDetector {
+            return AttributedString(raw)
+        }
+
         let key = "\(raw)#\(accentColor.description)"
         if let hit = cache[key] {
             return hit
@@ -640,7 +723,7 @@ private enum RichMessageText {
         var attributed = AttributedString(raw)
         let nsRange = NSRange(raw.startIndex..<raw.endIndex, in: raw)
 
-        if let detector {
+        if needsDetector, let detector {
             for match in detector.matches(in: raw, options: [], range: nsRange) {
                 guard let swiftRange = Range(match.range, in: raw),
                       let attrRange = Range(swiftRange, in: attributed) else { continue }
@@ -655,7 +738,7 @@ private enum RichMessageText {
             }
         }
 
-        if let regex = mentionRegex {
+        if needsMention, let regex = mentionRegex {
             for match in regex.matches(in: raw, options: [], range: nsRange) {
                 guard let swiftRange = Range(match.range, in: raw),
                       let attrRange = Range(swiftRange, in: attributed) else { continue }
@@ -668,6 +751,19 @@ private enum RichMessageText {
         }
         cache[key] = attributed
         return attributed
+    }
+
+    private static func hasLongDigitRun(_ s: String) -> Bool {
+        var run = 0
+        for scalar in s.unicodeScalars {
+            if scalar.value >= 48 && scalar.value <= 57 {
+                run += 1
+                if run >= 7 { return true }
+            } else if scalar != "-" && scalar != " " {
+                run = 0
+            }
+        }
+        return false
     }
 }
 
@@ -703,7 +799,7 @@ private struct VoiceBubbleContent: View {
                             .offset(x: isThisPlaying ? 0 : 1)
                     }
             }
-            .buttonStyle(TactilePressButtonStyle(scale: 0.92))
+            .buttonStyle(.plain)
 
             VStack(alignment: .leading, spacing: 5) {
                 GeometryReader { geo in

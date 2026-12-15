@@ -97,4 +97,63 @@ struct EchoChatWireTests {
         #expect(url?.absoluteString.hasSuffix("/api/attachments/123?key=abc&variant=thumb") == true)
         #expect(url?.scheme == "https")
     }
+
+    @Test func cachesFormattedDatesAndDayKeys() {
+        let isoFractional = "2026-12-14T10:15:00.123Z"
+        let isoPlain = "2026-12-14T10:15:00Z"
+
+        let t1 = DateFormatting.messageTime(isoFractional)
+        let t2 = DateFormatting.messageTime(isoFractional)
+        let tPlain = DateFormatting.messageTime(isoPlain)
+        #expect(!t1.isEmpty)
+        #expect(t1 == t2)
+        #expect(t1 == tPlain)
+
+        let key1 = DateFormatting.dayKey(isoFractional)
+        let key2 = DateFormatting.dayKey(isoFractional)
+        #expect(!key1.isEmpty)
+        #expect(key1 == key2)
+
+        let label = DateFormatting.daySectionLabel(isoFractional)
+        #expect(!label.isEmpty)
+        #expect(label == DateFormatting.daySectionLabel(isoFractional))
+    }
+
+    @Test func precomputesTimelineRowsGroupingAndDayPills() {
+        let vm = ChatViewModel(roomId: "test-perf-room")
+        func makeMsg(id: String, senderId: String, sender: String, content: String, createdAt: String) -> ChatMessage {
+            ChatMessage(
+                id: id,
+                roomId: "test-perf-room",
+                clientMessageId: nil,
+                senderId: senderId,
+                sender: sender,
+                senderAvatar: "",
+                content: content,
+                createdAt: createdAt,
+                forwardedFrom: nil,
+                reactions: []
+            )
+        }
+        vm.messages = [
+            makeMsg(id: "m1", senderId: "u1", sender: "Alice", content: "hi", createdAt: "2026-12-14T08:00:00Z"),
+            makeMsg(id: "m2", senderId: "u1", sender: "Alice", content: "second", createdAt: "2026-12-14T08:01:00Z"),
+            makeMsg(id: "m3", senderId: "u2", sender: "Bob", content: "next day", createdAt: "2026-12-15T09:00:00Z"),
+        ]
+
+        #expect(vm.timelineRows.count == 3)
+        #expect(vm.timelineRows[0].showDayPill == true)
+        #expect(vm.timelineRows[0].showSenderHeader == true)
+        #expect(vm.timelineRows[0].showTail == false)
+
+        #expect(vm.timelineRows[1].showDayPill == false)
+        #expect(vm.timelineRows[1].samePrevSender == true)
+        #expect(vm.timelineRows[1].showSenderHeader == false)
+        #expect(vm.timelineRows[1].showTail == true)
+
+        #expect(vm.timelineRows[2].showDayPill == true)
+        #expect(vm.timelineRows[2].samePrevSender == false)
+        #expect(vm.timelineRows[2].showSenderHeader == true)
+        #expect(vm.timelineRows[2].showTail == true)
+    }
 }
