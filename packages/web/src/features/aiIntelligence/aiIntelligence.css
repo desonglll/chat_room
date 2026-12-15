@@ -1,180 +1,277 @@
+@import url('./aiOverlays.css');
+
+/*
+ * AI Analyst right-hand panel — shares `.tg-info` shell placement with ChatInfoPanel so it
+ * docks as the 3rd column on desktop (>=1276px) and slides in as an overlay below that.
+ */
+
 .tg-ai-panel {
   display: flex;
   flex-direction: column;
+  min-height: 0;
   height: 100%;
   background: var(--tg-surface);
-  border-left: 1px solid var(--tg-border);
-  color: var(--tg-text);
-  width: 360px;
-  max-width: 100vw;
+  border-left: 1px solid var(--tg-divider);
+  color: var(--tg-text-primary);
+  overflow: hidden;
+  animation: tg-ai-slide-in var(--tg-motion-panel) both;
+}
+
+@keyframes tg-ai-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
 }
 
 .tg-ai-panel__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--tg-border);
+  gap: var(--tg-space-2);
+  flex: none;
+  min-height: var(--tg-header-height);
+  padding: env(safe-area-inset-top) var(--tg-space-2) 0 var(--tg-space-4);
+  border-bottom: 1px solid var(--tg-divider);
 }
 
 .tg-ai-panel__title {
-  font-weight: 600;
-  font-size: 15px;
-  display: flex;
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--tg-space-2);
+  margin: 0;
+  font-size: var(--tg-type-header-size);
+  line-height: var(--tg-type-header-line);
+  font-weight: var(--tg-weight-medium);
+  color: var(--tg-text-primary);
+}
+
+.tg-ai-panel__sparkle {
+  color: var(--tg-accent);
+  flex: none;
 }
 
 .tg-ai-panel__tabs {
   display: flex;
-  gap: 4px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--tg-border);
+  gap: 3px;
+  margin: var(--tg-space-2-5) var(--tg-space-3) var(--tg-space-1-5);
+  padding: 3px;
+  border-radius: var(--tg-radius-lg);
+  background: var(--tg-bg-secondary);
+  flex: none;
 }
 
 .tg-ai-tab {
   flex: 1;
-  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 0;
   background: transparent;
   color: var(--tg-text-secondary);
-  padding: 6px 8px;
-  border-radius: 8px;
-  font-size: 12.5px;
-  font-weight: 500;
+  padding: 7px 6px;
+  border-radius: calc(var(--tg-radius-lg) - 3px);
+  font: inherit;
+  font-size: var(--tg-type-label-size);
+  font-weight: var(--tg-weight-medium);
   cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--tg-duration-fast) ease, color var(--tg-duration-fast) ease,
+    box-shadow var(--tg-duration-fast) ease;
+}
+
+.tg-ai-tab:hover {
+  color: var(--tg-text-primary);
 }
 
 .tg-ai-tab--active {
-  background: color-mix(in srgb, var(--tg-accent) 14%, transparent);
+  background: var(--tg-surface);
   color: var(--tg-accent);
-  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
+}
+
+.tg-ai-tab__count {
+  font-size: 11px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: var(--tg-radius-pill);
+  background: var(--tg-accent-soft);
+  color: var(--tg-accent);
+  font-variant-numeric: tabular-nums;
 }
 
 .tg-ai-panel__body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 12px 14px;
+  padding: var(--tg-space-2) var(--tg-space-3) var(--tg-space-5);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--tg-space-3);
+}
+
+.tg-ai-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tg-space-2);
+  padding: var(--tg-space-2) var(--tg-space-2-5);
+  border-radius: var(--tg-radius-lg);
+  background: var(--tg-bg-secondary);
+}
+
+.tg-ai-status-bar__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--tg-type-meta-size);
+  color: var(--tg-text-secondary);
+  min-width: 0;
+}
+
+.tg-ai-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--tg-radius-circle);
+  background: var(--tg-online);
+  flex: none;
+}
+
+.tg-ai-status-dot--stale {
+  background: var(--tg-warning);
 }
 
 .tg-ai-card {
-  border: 1px solid var(--tg-border);
-  border-radius: 12px;
-  padding: 11px 12px;
-  background: color-mix(in srgb, var(--tg-surface) 92%, var(--tg-accent) 4%);
+  border: 1px solid var(--tg-divider);
+  border-radius: var(--tg-radius-xl);
+  padding: var(--tg-space-3) var(--tg-space-3-5, 14px);
+  background: var(--tg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: var(--tg-space-2);
+}
+
+.tg-ai-card--tint {
+  background: color-mix(in srgb, var(--tg-surface) 92%, var(--tg-accent) 8%);
+  border-color: color-mix(in srgb, var(--tg-accent) 24%, var(--tg-divider));
 }
 
 .tg-ai-card__label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--tg-text-secondary);
-  margin-bottom: 6px;
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
+  gap: var(--tg-space-2);
+  font-size: var(--tg-type-meta-size);
+  font-weight: var(--tg-weight-medium);
+  color: var(--tg-text-secondary);
 }
 
-.tg-ai-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.tg-ai-card__summary {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--tg-text-primary);
+  white-space: pre-wrap;
 }
 
-.tg-ai-chip {
-  border: 1px solid color-mix(in srgb, var(--tg-accent) 32%, var(--tg-border));
-  background: color-mix(in srgb, var(--tg-accent) 8%, var(--tg-surface));
-  color: var(--tg-text);
-  border-radius: 999px;
-  padding: 5px 10px;
-  font-size: 12px;
-  cursor: pointer;
-  text-align: left;
-  transition: background var(--tg-dur-fast) ease, transform var(--tg-dur-fast) ease;
+.tg-ai-card__footnote {
+  margin: 0;
+  padding-top: var(--tg-space-2);
+  border-top: 1px dashed var(--tg-divider);
+  font-size: var(--tg-type-meta-size);
+  line-height: 1.5;
+  color: var(--tg-text-secondary);
 }
 
-.tg-ai-chip:hover {
-  background: color-mix(in srgb, var(--tg-accent) 18%, var(--tg-surface));
-}
-
-.tg-ai-btn {
-  border: none;
-  background: var(--tg-accent);
-  color: var(--tg-accent-text, var(--tg-on-accent, currentColor));
-  border-radius: 9px;
-  padding: 7px 12px;
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.tg-ai-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.tg-ai-btn--ghost {
-  background: transparent;
+.tg-ai-mood-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--tg-radius-pill);
+  background: var(--tg-accent-soft);
   color: var(--tg-accent);
-  border: 1px solid color-mix(in srgb, var(--tg-accent) 35%, var(--tg-border));
+  font-size: 11.5px;
+  font-weight: var(--tg-weight-medium);
 }
 
-/* Proactive Banner inside ChatPane */
-.tg-ai-banner {
-  margin: 6px 12px 2px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--tg-accent) 28%, var(--tg-border));
-  background: color-mix(in srgb, var(--tg-surface) 94%, var(--tg-accent) 6%);
+.tg-ai-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  box-shadow: var(--tg-shadow-sm);
+  gap: var(--tg-space-2);
 }
 
-.tg-ai-banner__top {
+.tg-ai-decision {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.tg-ai-banner__title {
+  align-items: flex-start;
+  gap: var(--tg-space-2);
   font-size: 13px;
-  font-weight: 600;
-  color: var(--tg-accent);
+  line-height: 1.5;
 }
 
-.tg-ai-banner__body {
+.tg-ai-decision__dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 7px;
+  border-radius: var(--tg-radius-circle);
+  background: var(--tg-accent);
+  flex: none;
+}
+
+.tg-ai-decision__title {
+  font-weight: var(--tg-weight-medium);
+  color: var(--tg-text-primary);
+}
+
+.tg-ai-decision__detail {
+  color: var(--tg-text-secondary);
   font-size: 12.5px;
-  color: var(--tg-text);
+  margin-top: 2px;
+}
+
+.tg-ai-action-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--tg-space-2);
+  font-size: 13px;
   line-height: 1.45;
 }
 
-/* Smart Composer Floating Strip (Zero-Flicker Absolute Overlay) */
-.tg-ai-composer-strip {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% + 8px);
-  z-index: 25;
-  background: var(--tg-surface);
-  border: 1px solid color-mix(in srgb, var(--tg-accent) 30%, var(--tg-border));
-  border-radius: 14px;
-  padding: 10px 12px;
-  box-shadow: var(--tg-shadow-md);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.tg-ai-priority {
+  flex: none;
+  margin-top: 1px;
+  padding: 1px 6px;
+  border-radius: var(--tg-radius-sm);
+  font-size: 11px;
+  font-weight: var(--tg-weight-medium);
 }
 
-.tg-ai-composer-strip__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
+.tg-ai-priority--high {
+  background: var(--tg-danger-soft);
+  color: var(--tg-text-danger);
+}
+
+.tg-ai-priority--medium {
+  background: color-mix(in srgb, var(--tg-warning) 28%, transparent);
+  color: var(--tg-text-primary);
+}
+
+.tg-ai-priority--low {
+  background: var(--tg-accent-soft);
+  color: var(--tg-accent);
+}
+
+.tg-ai-empty {
+  padding: var(--tg-space-6) var(--tg-space-4);
+  border-radius: var(--tg-radius-xl);
+  background: var(--tg-bg-secondary);
+  text-align: center;
+  color: var(--tg-text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
 }
 
 .tg-ai-ask-form {
@@ -184,10 +281,24 @@
 
 .tg-ai-ask-input {
   flex: 1;
-  border: 1px solid var(--tg-border);
-  border-radius: 9px;
-  padding: 7px 10px;
-  background: var(--tg-bg, var(--tg-surface));
-  color: var(--tg-text);
+  min-width: 0;
+  border: 1px solid var(--tg-divider);
+  border-radius: var(--tg-radius-md);
+  padding: 8px 11px;
+  background: var(--tg-bg-secondary);
+  color: var(--tg-text-primary);
+  font: inherit;
   font-size: 13px;
+  outline: none;
+}
+
+.tg-ai-ask-input:focus {
+  border-color: var(--tg-accent);
+  background: var(--tg-surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tg-ai-panel {
+    animation: none;
+  }
 }

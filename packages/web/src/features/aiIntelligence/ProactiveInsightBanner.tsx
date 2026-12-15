@@ -41,27 +41,22 @@ export function ProactiveInsightBanner({ chatId }: Props) {
   return (
     <div className="tg-ai-banner" role="region" aria-label="AI 主动话题洞察">
       <div className="tg-ai-banner__top">
-        <span className="tg-ai-banner__title">✨ {latest.title}</span>
+        <span className="tg-ai-banner__title">{latest.title}</span>
         <button
           type="button"
           className="tg-ai-btn tg-ai-btn--ghost"
-          style={{ padding: '2px 8px', fontSize: 11 }}
+          style={{ padding: '2px 8px', fontSize: 11.5 }}
           onClick={handleDismiss}
         >
-          关闭
+          忽略
         </button>
       </div>
       <div className="tg-ai-banner__body">{latest.body}</div>
       {latest.suggested_prompts.length > 0 && (
         <div className="tg-ai-chips">
           {latest.suggested_prompts.map((prompt, idx) => (
-            <button
-              key={idx}
-              type="button"
-              className="tg-ai-chip"
-              onClick={() => handlePickPrompt(prompt)}
-            >
-              💬 {prompt}
+            <button key={idx} type="button" className="tg-ai-chip" onClick={() => handlePickPrompt(prompt)}>
+              {prompt}
             </button>
           ))}
         </div>

@@ -1,0 +1,159 @@
+/* Shared AI buttons, chips, proactive banner, and smart composer floating strip. */
+
+.tg-ai-question-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tg-space-2);
+  width: 100%;
+  padding: var(--tg-space-2) var(--tg-space-2-5);
+  border: 1px solid var(--tg-divider);
+  border-radius: var(--tg-radius-lg);
+  background: var(--tg-bg-secondary);
+  color: var(--tg-text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--tg-duration-fast) ease, background-color var(--tg-duration-fast) ease;
+}
+
+.tg-ai-question-btn:hover {
+  border-color: var(--tg-accent);
+  background: var(--tg-accent-soft);
+}
+
+.tg-ai-question-btn__arrow {
+  color: var(--tg-accent);
+  flex: none;
+  font-size: 13px;
+}
+
+.tg-ai-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tg-ai-chip {
+  border: 1px solid color-mix(in srgb, var(--tg-accent) 26%, var(--tg-divider));
+  background: var(--tg-accent-soft);
+  color: var(--tg-text-primary);
+  border-radius: var(--tg-radius-pill);
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color var(--tg-duration-fast) ease, border-color var(--tg-duration-fast) ease;
+}
+
+.tg-ai-chip:hover {
+  border-color: var(--tg-accent);
+  background: color-mix(in srgb, var(--tg-accent) 18%, transparent);
+}
+
+.tg-ai-chip--active {
+  background: var(--tg-accent);
+  border-color: var(--tg-accent);
+  color: var(--tg-text-on-accent);
+}
+
+.tg-ai-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 0;
+  background: var(--tg-accent);
+  color: var(--tg-text-on-accent);
+  border-radius: var(--tg-radius-md);
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: var(--tg-weight-medium);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--tg-duration-fast) ease, opacity var(--tg-duration-fast) ease;
+}
+
+.tg-ai-btn:hover:not(:disabled) {
+  background: var(--tg-accent-hover);
+}
+
+.tg-ai-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.tg-ai-btn--ghost {
+  background: transparent;
+  color: var(--tg-text-secondary);
+  border: 1px solid var(--tg-divider);
+}
+
+.tg-ai-btn--ghost:hover:not(:disabled) {
+  background: var(--tg-surface-hover);
+  color: var(--tg-text-primary);
+}
+
+/* Proactive Banner inside ChatPane */
+.tg-ai-banner {
+  margin: var(--tg-space-2) var(--tg-space-3) 0;
+  padding: var(--tg-space-2-5) var(--tg-space-3);
+  border-radius: var(--tg-radius-lg);
+  border: 1px solid color-mix(in srgb, var(--tg-accent) 24%, var(--tg-divider));
+  border-left: 3px solid var(--tg-accent);
+  background: var(--tg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: var(--tg-shadow-panel);
+  flex: none;
+}
+
+.tg-ai-banner__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tg-ai-banner__title {
+  font-size: 13px;
+  font-weight: var(--tg-weight-medium);
+  color: var(--tg-accent);
+}
+
+.tg-ai-banner__body {
+  font-size: 12.5px;
+  color: var(--tg-text-primary);
+  line-height: 1.45;
+}
+
+/* Smart Composer Floating Strip */
+.tg-ai-composer-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 25;
+  background: var(--tg-surface-raised);
+  border: 1px solid var(--tg-divider);
+  border-radius: var(--tg-radius-xl);
+  padding: var(--tg-space-2-5) var(--tg-space-3);
+  box-shadow: var(--tg-shadow-panel);
+  display: flex;
+  flex-direction: column;
+  gap: var(--tg-space-2);
+}
+
+.tg-ai-composer-strip__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}

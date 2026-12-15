@@ -93,7 +93,8 @@ export function watchPanelAnchor(
   if (typeof document === 'undefined') return () => undefined
   let release = () => undefined as void
   const stop = store.subscribe((state, previous) => {
-    if ((state.activePanel === 'chatInfo') === (previous.activePanel === 'chatInfo')) return
+    const isRightOpen = (panel: UiState['activePanel']) => panel === 'chatInfo' || panel === 'aiAnalyst'
+    if (isRightOpen(state.activePanel) === isRightOpen(previous.activePanel)) return
     release() // a quick re-toggle re-pins from where the list is now
     release = hold()
   })

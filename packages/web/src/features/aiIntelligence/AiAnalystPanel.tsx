@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { composerStore } from '@tg/core'
+import { IconButton } from '@tg/ui'
 import { useStore } from 'zustand/react'
 import { showToast } from '../../app/toast'
 import { jumpInChat } from '../chat/chatJumpBus'
+import { AiAnalysisView } from './AiAnalysisView'
 import {
   aiInsightStore,
   aiIntelligenceApi,
@@ -17,14 +19,34 @@ interface Props {
   onClose(): void
 }
 
-const MOOD_LABELS: Record<string, string> = {
-  collaborative: '高效协作',
-  energetic: '热烈活跃',
-  focused: '专注深入',
-  tense: '观点分歧',
-  casual: '轻松闲聊',
-  quiet: '安静平稳',
-  neutral: '平和中性',
+const STARTER_QUESTIONS = ['总结最近达成的关键结论', '还有哪些未解决的问题？', '列出每个人的待办事项']
+
+function SparkleGlyph() {
+  return (
+    <svg
+      className="tg-ai-panel__sparkle"
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+      <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z" />
+    </svg>
+  )
+}
+
+function CloseGlyph() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
+    </svg>
+  )
 }
 
 export function AiAnalystPanel({ chatId, onClose }: Props) {
@@ -69,9 +91,8 @@ export function AiAnalystPanel({ chatId, onClose }: Props) {
     }
   }
 
-  const handleAsk = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const q = question.trim()
+  const runAsk = async (raw: string) => {
+    const q = raw.trim()
     if (!q || asking) return
     setAsking(true)
     try {
@@ -104,17 +125,22 @@ export function AiAnalystPanel({ chatId, onClose }: Props) {
   }
 
   return (
-    <aside className="tg-ai-panel" aria-label="AI 会话智能分析">
+    <aside className="tg-info tg-ai-panel" aria-label="AI 会话智能分析">
       <div className="tg-ai-panel__head">
-        <span className="tg-ai-panel__title">✨ AI 会话分析师</span>
-        <button type="button" className="tg-ai-btn tg-ai-btn--ghost" onClick={onClose}>
-          关闭
-        </button>
+        <h2 className="tg-ai-panel__title">
+          <SparkleGlyph />
+          <span>AI 会话分析师</span>
+        </h2>
+        <IconButton label="关闭 AI 会话分析师" variant="plain" onClick={onClose}>
+          <CloseGlyph />
+        </IconButton>
       </div>
 
-      <div className="tg-ai-panel__tabs">
+      <div className="tg-ai-panel__tabs" role="tablist" aria-label="AI 分析模式">
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'analysis'}
           className={`tg-ai-tab ${tab === 'analysis' ? 'tg-ai-tab--active' : ''}`}
           onClick={() => setTab('analysis')}
         >
@@ -122,6 +148,8 @@ export function AiAnalystPanel({ chatId, onClose }: Props) {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'ask'}
           className={`tg-ai-tab ${tab === 'ask' ? 'tg-ai-tab--active' : ''}`}
           onClick={() => setTab('ask')}
         >
@@ -129,114 +157,38 @@ export function AiAnalystPanel({ chatId, onClose }: Props) {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'insights'}
           className={`tg-ai-tab ${tab === 'insights' ? 'tg-ai-tab--active' : ''}`}
           onClick={() => setTab('insights')}
         >
-          主动话题 ({insights.length})
+          <span>主动话题</span>
+          {insights.length > 0 && <span className="tg-ai-tab__count">{insights.length}</span>}
         </button>
       </div>
 
       <div className="tg-ai-panel__body">
         {tab === 'analysis' && (
-          <>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 12, color: 'var(--tg-text-secondary)' }}>
-                {analysis
-                  ? `已分析 ${analysis.message_count_analyzed} 条 · ${analysis.is_stale ? `新增 ${analysis.new_messages_since} 条待增量更新` : '已同步'}`
-                  : '尚未生成会话记忆快照'}
-              </span>
-              <button type="button" className="tg-ai-btn" disabled={loadingAnalysis} onClick={() => void refreshAnalysis()}>
-                {loadingAnalysis ? '分析中…' : analysis ? '增量刷新' : '开始深度分析'}
-              </button>
-            </div>
-
-            {analysis && (
-              <>
-                <div className="tg-ai-card">
-                  <div className="tg-ai-card__label">
-                    <span>核心摘要</span>
-                    <span>{MOOD_LABELS[analysis.mood_label] ?? analysis.mood_label}</span>
-                  </div>
-                  <div style={{ fontSize: 13, lineHeight: 1.55 }}>{analysis.summary}</div>
-                  {analysis.mood_summary && (
-                    <div style={{ fontSize: 12, color: 'var(--tg-text-secondary)', marginTop: 6 }}>
-                      氛围：{analysis.mood_summary}
-                    </div>
-                  )}
-                </div>
-
-                {analysis.topics.length > 0 && (
-                  <div className="tg-ai-card">
-                    <div className="tg-ai-card__label">活跃主题</div>
-                    <div className="tg-ai-chips">
-                      {analysis.topics.map((t, i) => (
-                        <button
-                          key={i}
-                          type="button"
-                          className="tg-ai-chip"
-                          title={t.summary}
-                          onClick={() => fillComposer(`关于「${t.topic}」，我们进一步同步下：`)}
-                        >
-                          #{t.topic}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {analysis.decisions.length > 0 && (
-                  <div className="tg-ai-card">
-                    <div className="tg-ai-card__label">已达成决策 ({analysis.decisions.length})</div>
-                    {analysis.decisions.map((d, i) => (
-                      <div key={i} style={{ marginBottom: 6, fontSize: 12.5 }}>
-                        <strong>• {d.title}</strong>
-                        {d.detail && <div style={{ color: 'var(--tg-text-secondary)' }}>{d.detail}</div>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {analysis.open_questions.length > 0 && (
-                  <div className="tg-ai-card">
-                    <div className="tg-ai-card__label">未决问题（点击可回复）</div>
-                    <div className="tg-ai-chips">
-                      {analysis.open_questions.map((q, i) => (
-                        <button
-                          key={i}
-                          type="button"
-                          className="tg-ai-chip"
-                          onClick={() => fillComposer(`回复关于「${q.question}」：`)}
-                        >
-                          ❓ {q.question}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {analysis.action_items.length > 0 && (
-                  <div className="tg-ai-card">
-                    <div className="tg-ai-card__label">待办行动项 ({analysis.action_items.length})</div>
-                    {analysis.action_items.map((a, i) => (
-                      <div key={i} style={{ marginBottom: 6, fontSize: 12.5 }}>
-                        <span>[{a.urgency}] </span>
-                        <strong>{a.title}</strong>
-                        {a.assignee && <span style={{ color: 'var(--tg-text-secondary)' }}> · {a.assignee}</span>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-          </>
+          <AiAnalysisView
+            analysis={analysis}
+            loading={loadingAnalysis}
+            onRefresh={() => void refreshAnalysis()}
+            onFillComposer={fillComposer}
+          />
         )}
 
         {tab === 'ask' && (
           <>
-            <form className="tg-ai-ask-form" onSubmit={(e) => void handleAsk(e)}>
+            <form
+              className="tg-ai-ask-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void runAsk(question)
+              }}
+            >
               <input
                 className="tg-ai-ask-input"
-                placeholder="针对本会话任意历史提问…"
+                placeholder="针对本会话历史内容提问…"
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
               />
@@ -245,15 +197,37 @@ export function AiAnalystPanel({ chatId, onClose }: Props) {
               </button>
             </form>
 
+            {askHistory.length === 0 && (
+              <div className="tg-ai-card">
+                <div className="tg-ai-card__label">试试这样问</div>
+                <div className="tg-ai-list">
+                  {STARTER_QUESTIONS.map((sample) => (
+                    <button
+                      key={sample}
+                      type="button"
+                      className="tg-ai-question-btn"
+                      disabled={asking}
+                      onClick={() => void runAsk(sample)}
+                    >
+                      <span>{sample}</span>
+                      <span className="tg-ai-question-btn__arrow" aria-hidden="true">
+                        →
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {askHistory.map((item, idx) => (
               <div key={idx} className="tg-ai-card">
                 <div className="tg-ai-card__label">
-                  <span>Q: {item.q}</span>
+                  <span>{item.q}</span>
                   <span>{item.res.latency_ms}ms</span>
                 </div>
-                <div style={{ fontSize: 13, lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{item.res.answer}</div>
+                <p className="tg-ai-card__summary">{item.res.answer}</p>
                 {item.res.citations.length > 0 && (
-                  <div className="tg-ai-chips" style={{ marginTop: 8 }}>
+                  <div className="tg-ai-chips">
                     {item.res.citations.map((c) => (
                       <button
                         key={c.message_id}
@@ -262,7 +236,7 @@ export function AiAnalystPanel({ chatId, onClose }: Props) {
                         title={`${c.sender}: ${c.snippet}`}
                         onClick={() => jumpInChat(chatId, c.message_id)}
                       >
-                        [{c.label}] {c.sender}: {c.snippet.slice(0, 22)}…
+                        [{c.label}] {c.sender}: {c.snippet.slice(0, 20)}…
                       </button>
                     ))}
                   </div>
@@ -280,12 +254,17 @@ export function AiAnalystPanel({ chatId, onClose }: Props) {
               disabled={generatingInsight}
               onClick={() => void handleGenerateInsight()}
             >
-              {generatingInsight ? '正在洞察对话脉络…' : '✨ 立即生成话题与洞察'}
+              {generatingInsight ? '正在洞察对话脉络…' : '生成新的话题与讨论洞察'}
             </button>
+            {insights.length === 0 && (
+              <div className="tg-ai-empty">
+                当前暂无主动话题推送。随着聊天推进 AI 会自动捕捉值得延展的话题，或点击上方按钮立即生成。
+              </div>
+            )}
             {insights.map((ins) => (
-              <div key={ins.id} className="tg-ai-card">
+              <div key={ins.id} className="tg-ai-card tg-ai-card--tint">
                 <div className="tg-ai-card__label">
-                  <span>{ins.title}</span>
+                  <span style={{ color: 'var(--tg-text-primary)' }}>{ins.title}</span>
                   <button
                     type="button"
                     className="tg-ai-btn tg-ai-btn--ghost"
@@ -298,11 +277,11 @@ export function AiAnalystPanel({ chatId, onClose }: Props) {
                     忽略
                   </button>
                 </div>
-                <div style={{ fontSize: 12.5, lineHeight: 1.5, marginBottom: 8 }}>{ins.body}</div>
+                <p className="tg-ai-card__summary">{ins.body}</p>
                 <div className="tg-ai-chips">
                   {ins.suggested_prompts.map((p, i) => (
                     <button key={i} type="button" className="tg-ai-chip" onClick={() => fillComposer(p)}>
-                      💬 {p}
+                      {p}
                     </button>
                   ))}
                 </div>

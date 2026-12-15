@@ -56,7 +56,8 @@ export function GroupLockButton({ chatId, variant = 'icon' }: { chatId: string; 
         .getState()
         .setChatLockState(chatId, true, result.lock_scope ?? 'group', result.locked_by ?? viewerId)
       messageStore.getState().clearChat(chatId)
-      if (uiStore.getState().activePanel === 'chatInfo') uiStore.getState().closePanel()
+      const panel = uiStore.getState().activePanel
+      if (panel === 'chatInfo' || panel === 'aiAnalyst') uiStore.getState().closePanel()
       setConfirmOpen(false)
       showToast(t('w.lock.lockedToast'), 'success')
     } catch {

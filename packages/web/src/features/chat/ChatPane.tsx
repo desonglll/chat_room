@@ -107,7 +107,8 @@ export function ChatPane({ topic }: { topic?: ChatPaneTopic | undefined } = {}) 
   useEffect(() => {
     if (!isLocked) return
     messageStore.getState().clearChat(chatId)
-    if (uiStore.getState().activePanel === 'chatInfo') uiStore.getState().closePanel()
+    const panel = uiStore.getState().activePanel
+    if (panel === 'chatInfo' || panel === 'aiAnalyst') uiStore.getState().closePanel()
   }, [isLocked, chatId])
 
   const chatType = chat?.chat_type

@@ -57,3 +57,10 @@ test('the chat header info button toggles the info panel (TG-106 → TG-110)', a
   toggleChatInfo()
   expect(uiStore.getState().activePanel).toBe('none')
 })
+
+test('WorkspaceShell allocates the 3rd right column for both chatInfo and aiAnalyst panels', async () => {
+  const { isRightPanePanel } = await import('./WorkspaceShell')
+  expect(isRightPanePanel('chatInfo')).toBe(true)
+  expect(isRightPanePanel('aiAnalyst')).toBe(true)
+  expect(isRightPanePanel('none')).toBe(false)
+})

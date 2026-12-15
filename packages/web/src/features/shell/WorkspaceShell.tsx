@@ -33,9 +33,13 @@ import { SidebarResizer } from './SidebarResizer'
 import { useMobileLayout } from './useMobileLayout'
 import { useSidebarLayout } from './useSidebarLayout'
 
+export function isRightPanePanel(panel: string): boolean {
+  return panel === 'chatInfo' || panel === 'aiAnalyst'
+}
+
 export function WorkspaceShell() {
   const token = useStore(authStore, selectToken)
-  const infoOpen = useStore(uiStore, (state) => state.activePanel === 'chatInfo')
+  const infoOpen = useStore(uiStore, (state) => isRightPanePanel(state.activePanel))
   const settingsOpen = useStore(settingsNavigation, (state) => state.open)
   const chatMatch = useMatch('/chat/:chatId/*')
   // TG-903: on phones the main pane is shown for every page, not only chats (contacts,

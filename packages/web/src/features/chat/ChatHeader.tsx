@@ -53,6 +53,25 @@ function HeaderInfoIcon() {
   )
 }
 
+function HeaderSparkleIcon() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+      <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z" />
+    </svg>
+  )
+}
+
 export const CONNECTION_COPY: Partial<Record<ChatSocketStatus, string>> = {
   get connecting() {
     return t('w.chat.9d02d1')
@@ -111,6 +130,7 @@ export function ChatHeader({
   const effectiveConnection = connection === 'connecting' && !showConnecting ? 'online' : connection
   const connectionCopy = isLocked ? t('w.lock.screenTitle') : CONNECTION_COPY[effectiveConnection]
   const infoOpen = useStore(uiStore, (state) => state.activePanel === 'chatInfo')
+  const aiOpen = useStore(uiStore, (state) => state.activePanel === 'aiAnalyst')
   const [presenceOpen, setPresenceOpen] = useState(false)
   const roomPresence = useStore(presenceStore, selectPresence(chatId))
   const peerStatus = useStore(presenceStore, (state) => (peerId ? state.users[peerId] : undefined))
@@ -187,8 +207,14 @@ export function ChatHeader({
           </button>
         ) : null}
         {!isLocked ? (
-          <IconButton label="AI 会话分析与问答" variant="plain" onClick={toggleAiAnalyst}>
-            <span aria-hidden="true" style={{ fontSize: 16, lineHeight: 1 }}>✨</span>
+          <IconButton
+            label="AI 会话分析与问答"
+            variant="plain"
+            aria-pressed={aiOpen}
+            style={aiOpen ? { color: 'var(--tg-accent)', background: 'var(--tg-accent-soft)' } : undefined}
+            onClick={toggleAiAnalyst}
+          >
+            <HeaderSparkleIcon />
           </IconButton>
         ) : null}
         {!isLocked ? (
