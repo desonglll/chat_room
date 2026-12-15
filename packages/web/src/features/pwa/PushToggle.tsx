@@ -11,7 +11,6 @@ import type { NotificationDetailLevel } from '@tg/core'
 import { settingsStore } from '@tg/core'
 import { Button, Toggle } from '@tg/ui'
 import { useStore } from 'zustand/react'
-import { isNativeApp } from '../../app/native/detect'
 import { browserStorage } from '../../app/platform'
 import { showToast } from '../../app/toast'
 import { t } from '../../i18n/index'
@@ -69,10 +68,6 @@ export function PushToggle({ initial }: { initial?: PushState }) {
     settingsStore.getState().update({ notificationsEnabled: on })
     settingsStore.getState().persist(browserStorage)
     if (!on) return
-    if (isNativeApp()) {
-      void import('../../app/native/nativePush').then((mod) => mod.requestNativeLocalNotificationPermission())
-      return
-    }
     if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
       void Notification.requestPermission()
     }

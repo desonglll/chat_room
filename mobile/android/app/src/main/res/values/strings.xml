@@ -1,7 +1,0 @@
-<?xml version='1.0' encoding='utf-8'?>
-<resources>
-    <string name="app_name">Echo Chat</string>
-    <string name="title_activity_main">Echo Chat</string>
-    <string name="package_name">com.shinoda.chat</string>
-    <string name="custom_url_scheme">com.shinoda.chat</string>
-</resources>

@@ -28,26 +28,13 @@ function isTouchExempt(target: EventTarget | null): boolean {
   return false
 }
 
-import { isNativeApp } from './native/detect'
-
 export function bindMobileViewport(): () => void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return () => undefined
 
   const root = document.documentElement
   const vv = window.visualViewport
-  const native = isNativeApp()
 
   const syncHeight = () => {
-    if (native) {
-      // Native iOS EchoRootViewController & Android MainActivity resize the WebView frame
-      // directly above the native composer & IME — 100% is always the exact visible viewport.
-      root.style.setProperty('--tg-viewport-height', '100%')
-      root.style.setProperty('--tg-viewport-offset-top', '0px')
-      if (window.scrollY !== 0 || window.scrollX !== 0) {
-        window.scrollTo(0, 0)
-      }
-      return
-    }
     const height = vv ? vv.height : window.innerHeight
     const offsetTop = vv ? Math.max(0, vv.offsetTop) : 0
     if (height > 0) {

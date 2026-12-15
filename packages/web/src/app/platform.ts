@@ -1,13 +1,10 @@
 /**
- * Browser & Capacitor implementations of `@tg/core`'s injected platform capabilities
+ * Browser implementations of `@tg/core`'s injected platform capabilities
  * (architecture.md §2). Resolves relative `/api/...` & `/ws/...` URLs against `serverOrigin()`
- * so bundled Capacitor apps (`capacitor://localhost`, `https://localhost`) talk seamlessly
- * to the remote server while same-origin web hosting pays zero runtime overhead.
+ * when a remote API origin is configured, while same-origin web hosting pays zero overhead.
  */
 import type { CoreClock, CoreSocket, CoreSocketFactory, CoreStorage, FetchLike } from '@tg/core'
 import { isCrossOriginApi, resolveServerUrl, resolveSocketUrl } from './origin'
-import { getNativePlugin } from './native/detect'
-import type { CapacitorClipboardPlugin } from './native/types'
 
 const MEDIA_URL_KEYS = new Set([
   'download_url',
@@ -39,7 +36,7 @@ function rewriteMediaPaths(value: unknown): unknown {
 }
 
 /**
- * `window.fetch` invoked ON `window`, resolving relative `/api/...` paths for Capacitor.
+ * `window.fetch` invoked ON `window`, resolving relative `/api/...` paths when using a remote origin.
  * When talking cross-origin, relative `/api/...` media URLs in JSON responses are rewritten
  * to absolute server URLs so every `<img>`/`<video>`/`<audio>` works without per-site patches.
  */
@@ -118,7 +115,7 @@ export const createBrowserSocket: CoreSocketFactory = (url) => {
   return socket
 }
 
-/** `/ws/:room_id` URL (same-origin on Web, configured server origin on Capacitor). */
+/** `/ws/:room_id` URL (same-origin on Web, or configured remote origin). */
 export function chatSocketUrl(chatId: string): string {
   return resolveSocketUrl(`/ws/${encodeURIComponent(chatId)}`)
 }
@@ -162,17 +159,8 @@ export function onPageActive(handler: () => void): () => void {
   }
 }
 
-/** Clipboard write: uses Capacitor Clipboard natively on iOS/Android, Web Clipboard in browser. */
+/** Clipboard write using the Web Clipboard API. */
 export async function copyText(text: string): Promise<boolean> {
-  const nativeClipboard = getNativePlugin<CapacitorClipboardPlugin>('Clipboard')
-  if (nativeClipboard) {
-    try {
-      await nativeClipboard.write({ string: text })
-      return true
-    } catch {
-      // Fall through to Web Clipboard API.
-    }
-  }
   try {
     await navigator.clipboard.writeText(text)
     return true

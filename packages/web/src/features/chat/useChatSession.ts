@@ -113,15 +113,8 @@ export function useChatSession(chatId: string, hookOptions: ChatSessionHookOptio
       if (document.visibilityState === 'hidden') session.flushDraft()
     }
     const flushOnUnload = () => session.flushDraft()
-    const onNativeResume = () => session.reconnect()
     document.addEventListener('visibilitychange', flushOnHide)
     window.addEventListener('pagehide', flushOnUnload)
-    window.addEventListener('tg:native-resume', onNativeResume)
-    if ('Capacitor' in window) {
-      void import('../../app/native/echoNative').then(({ clearNativeChatNotifications }) =>
-        clearNativeChatNotifications(`chat:${chatId}`),
-      )
-    }
     session.start()
     setConnection(session.status())
     setSendable(session.sendable())
@@ -132,7 +125,6 @@ export function useChatSession(chatId: string, hookOptions: ChatSessionHookOptio
       offActive()
       document.removeEventListener('visibilitychange', flushOnHide)
       window.removeEventListener('pagehide', flushOnUnload)
-      window.removeEventListener('tg:native-resume', onNativeResume)
       unregister()
       session.stop()
       sessionRef.current = null

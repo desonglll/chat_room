@@ -1,4 +1,4 @@
-/* Base document chrome & mobile/Capacitor safe-area rules. The token layer supplies every value. */
+/* Base document chrome & mobile web safe-area rules. The token layer supplies every value. */
 
 :root {
   --tg-safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -7,8 +7,7 @@
   --tg-safe-right: env(safe-area-inset-right, 0px);
 }
 
-:root[data-keyboard-open='true'],
-:root[data-native-composer='true'] {
+:root[data-keyboard-open='true'] {
   --tg-safe-bottom: 0px;
 }
 
@@ -30,12 +29,6 @@ body {
   width: 100%;
   overflow: hidden;
   overscroll-behavior: none;
-}
-
-:root[data-tg-native] #root {
-  position: relative;
-  top: 0;
-  height: 100%;
 }
 
 body {

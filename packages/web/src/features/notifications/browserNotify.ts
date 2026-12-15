@@ -6,7 +6,6 @@
  */
 import type { AccountMessageEvent, NotificationDetailLevel } from '@tg/core'
 import { chatListStore, isConversationMuted, settingsStore } from '@tg/core'
-import { isNativeApp } from '../../app/native/detect'
 import { awaitRegistration } from '../../app/pwa'
 import { t } from '../../i18n/index'
 
@@ -73,12 +72,7 @@ async function showOsNotification(
   body: string,
   url: string,
   tag: string,
-  silent = false,
 ): Promise<boolean> {
-  if (isNativeApp()) {
-    const { showNativeLocalNotification } = await import('../../app/native/nativePush')
-    return showNativeLocalNotification({ title, body, url, tag, silent })
-  }
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false
   const options: NotificationOptions = {
     body,
@@ -123,9 +117,7 @@ export function notifyIncomingMessage(
 
   const { title, body } = formatMessageNotification(event, settings.notificationDetailLevel)
   const url = `/chat/${event.room_id}?message=${event.message_id}`
-  if (!isNativeApp()) {
-    playNotificationTone('default')
-  }
+  playNotificationTone('default')
   void showOsNotification(title, body, url, `chat:${event.room_id}`)
 }
 
@@ -137,10 +129,6 @@ export async function sendLocalTestNotification(level: NotificationDetailLevel):
       : level === 'sender_only'
         ? t('w.push.newMessageBody')
         : t('w.push.newMessageBody')
-  if (isNativeApp()) {
-    const { sendNativeLocalTestNotification } = await import('../../app/native/nativePush')
-    return sendNativeLocalTestNotification(title, body)
-  }
   if (typeof Notification === 'undefined') return false
   if (Notification.permission === 'default') {
     const permission = await Notification.requestPermission()
@@ -154,10 +142,6 @@ export async function sendLocalTestNotification(level: NotificationDetailLevel):
 export function syncAppBadge(): void {
   const conversations = chatListStore.getState().conversations
   const total = conversations.reduce((sum, item) => sum + (item.is_locked ? 0 : item.unread_count), 0)
-  if (typeof window !== 'undefined' && 'Capacitor' in window) {
-    void import('../../app/native/echoNative').then(({ setNativeBadgeCount }) => void setNativeBadgeCount(total))
-    return
-  }
   if (typeof navigator === 'undefined') return
   const nav = navigator as Navigator & {
     setAppBadge?: (count?: number) => Promise<void>

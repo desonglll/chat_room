@@ -14,7 +14,6 @@ import { appRouter } from './app/router'
 import { registerPwa } from './app/pwa'
 import { bindTheme } from './app/theme'
 import { bindMobileViewport } from './app/mobileViewport'
-import { isNativeApp } from './app/native/detect'
 // TG-406: registers the poll bubble body with the message content registry.
 import './features/poll/register'
 // TG-303: registers the sticker message body with the message content registry.
@@ -66,18 +65,6 @@ window.addEventListener('tg:navigate', (event) => {
 })
 hydrateSession({ storage: browserStorage, store: authStore }, Date.now())
 void revalidateSession({ client: apiClient, storage: browserStorage, store: authStore })
-
-if (isNativeApp()) {
-  void import('./app/native/bootstrap').then(({ bootstrapNativeApp }) =>
-    bootstrapNativeApp({
-      authStore,
-      settingsStore,
-      navigate: (url) => void appRouter.navigate(url),
-      canGoBack: () => window.location.pathname !== '/' && window.location.pathname !== '/login',
-      goBack: () => void appRouter.navigate(-1),
-    }),
-  )
-}
 
 const container = document.getElementById('root')
 if (!container) throw new Error('index.html is missing the #root mount point')

@@ -3,14 +3,12 @@
  *
  * - Same-origin web deployments leave `VITE_API_BASE` unset → `serverOrigin()` returns `''`
  *   and every `/api/...` URL stays relative.
- * - Bundled Capacitor apps (`capacitor://localhost` / `https://localhost`) set `VITE_API_BASE`
- *   (defaulting to `https://chat.sd-machine.online`) and also allow an explicit runtime override
- *   persisted under `tg.server_origin.v1`.
+ * - Cross-origin web deployments may set `VITE_API_BASE` or persist an explicit runtime
+ *   override under `tg.server_origin.v1`.
  */
-import { isNativeApp } from './native/detect'
 
 export const SERVER_ORIGIN_STORAGE_KEY = 'tg.server_origin.v1'
-const DEFAULT_NATIVE_ORIGIN = 'https://chat.sd-machine.online'
+const DEFAULT_PUBLIC_ORIGIN = 'https://chat.sd-machine.online'
 
 function normalizeOrigin(raw: string | null | undefined): string {
   if (!raw) return ''
@@ -39,7 +37,7 @@ export function serverOrigin(): string {
   if (stored) return stored
   const envOrigin = normalizeOrigin(import.meta.env.VITE_API_BASE as string | undefined)
   if (envOrigin) return envOrigin
-  return isNativeApp() ? DEFAULT_NATIVE_ORIGIN : ''
+  return ''
 }
 
 /** Persist or clear a runtime server origin override (used by QA / self-hosted mobile users). */
@@ -54,7 +52,7 @@ export function setServerOrigin(origin: string | null): string {
   return serverOrigin()
 }
 
-/** Origin used when constructing shareable public links (never `capacitor://localhost`). */
+/** Origin used when constructing shareable public links. */
 export function publicOrigin(): string {
   const remote = serverOrigin()
   if (remote) return remote
@@ -62,10 +60,10 @@ export function publicOrigin(): string {
     const origin = globalThis.location.origin
     if (origin.startsWith('http://') || origin.startsWith('https://')) return origin
   }
-  return DEFAULT_NATIVE_ORIGIN
+  return DEFAULT_PUBLIC_ORIGIN
 }
 
-/** True when the UI runs on a different origin than the API server (e.g. Capacitor WebView). */
+/** True when the UI runs on a different origin than the API server. */
 export function isCrossOriginApi(): boolean {
   const remote = serverOrigin()
   if (!remote) return false

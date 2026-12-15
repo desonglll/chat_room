@@ -39,8 +39,6 @@ export interface ComposerInputOptions {
   onReplyStep?(step: -1 | 1): boolean
   /** Triggered when Cmd/Ctrl+K is pressed while text is selected (opens link input). */
   onOpenLinkEditor?(): void
-  /** Called when emoji/mention/format updates text programmatically without a DOM textarea. */
-  onProgrammaticTextChange?(text: string, selection: TextSelection): void
 }
 
 export interface ComposerInputHandle {
@@ -105,8 +103,6 @@ export function useComposerInput(options: ComposerInputOptions): ComposerInputHa
     if (element) {
       if (pendingFocus.current) element.focus()
       element.setSelectionRange(target.start, target.end)
-    } else {
-      options.onProgrammaticTextChange?.(text, target)
     }
     pendingFocus.current = true
     setSelection(target)

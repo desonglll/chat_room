@@ -7,7 +7,6 @@ import { inviteLinkUrl } from '@tg/core'
 import { Button } from '@tg/ui'
 import { publicOrigin } from '../../app/origin'
 import { copyText } from '../../app/platform'
-import { shareContent } from '../../app/native/fileActions'
 import { t } from '../../i18n/index'
 
 export interface LinkShareBoxProps {
@@ -28,8 +27,15 @@ export function LinkShareBox({ token, live, origin, children }: LinkShareBoxProp
     setNote(ok ? t('w.inviteLinks.3e1fac') : t('w.inviteLinks.7c71a9'))
   }
   const share = async () => {
-    const shared = await shareContent({ title: t('w.inviteLinks.2b9bbf'), url })
-    if (!shared) await copy()
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: t('w.inviteLinks.2b9bbf'), url })
+        return
+      } catch {
+        // User cancelled or Web Share unavailable — fall back to copy.
+      }
+    }
+    await copy()
   }
 
   return (

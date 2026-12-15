@@ -112,20 +112,6 @@ export function startAccountFeed(options: AccountFeedOptions): () => void {
     connect()
   }
 
-  const forceReconnect = () => {
-    if (stopped) return
-    if (timer !== null) {
-      options.clock.clearTimeout(timer)
-      timer = null
-    }
-    const stale = socket
-    socket = null
-    stale?.close(1000, 'resume reconnect')
-    attempt = 0
-    connect()
-    options.resync()
-  }
-
   const hasWindow = typeof window !== 'undefined' && typeof window.addEventListener === 'function'
   const hasDocument = typeof document !== 'undefined' && typeof document.addEventListener === 'function'
   const onVisible = () => {
@@ -133,7 +119,6 @@ export function startAccountFeed(options: AccountFeedOptions): () => void {
   }
   if (hasWindow) {
     window.addEventListener('online', wakeReconnect)
-    window.addEventListener('tg:native-resume', forceReconnect)
   }
   if (hasDocument) document.addEventListener('visibilitychange', onVisible)
 
@@ -142,7 +127,6 @@ export function startAccountFeed(options: AccountFeedOptions): () => void {
     stopped = true
     if (hasWindow) {
       window.removeEventListener('online', wakeReconnect)
-      window.removeEventListener('tg:native-resume', forceReconnect)
     }
     if (hasDocument) document.removeEventListener('visibilitychange', onVisible)
     if (timer !== null) options.clock.clearTimeout(timer)

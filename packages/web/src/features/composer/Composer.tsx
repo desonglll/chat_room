@@ -23,9 +23,6 @@ import { ComposerBar } from './ComposerBar'
 import { ComposerRightSlot } from './ComposerRightSlot'
 import type { ComposerSessionApi } from './composerController'
 import { handleComposerPaste, isTouchPhoneDevice } from './composerPaste'
-import { isNativeApp } from '../../app/native/detect'
-import { supportsNativeComposer } from '../../app/native/nativeComposer'
-const NativeComposerHost = lazy(() => import('./NativeComposerDock').then((m) => ({ default: m.NativeComposerHost })))
 import { SmileGlyph } from './icons'
 import { aiInsightStore } from '../aiIntelligence/aiIntelligenceApi'
 import { ComposerOverlays, ComposerPendingDialog } from './ComposerOverlays'
@@ -78,7 +75,6 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
   const emojiRef = useRef<HTMLButtonElement>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [linkSeq, setLinkSeq] = useState(0)
-  const [nativeActive, setNativeActive] = useState(() => supportsNativeComposer())
   const mentionListId = useId()
   const pending = usePendingBatch(chatId, controller, replyTo)
 
@@ -105,10 +101,6 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
     sendShortcut,
     onSubmit: submit,
     onOpenLinkEditor: () => setLinkSeq((seq) => seq + 1),
-    onProgrammaticTextChange: (next, caret) => {
-      if (!isNativeApp()) return
-      void import('../../app/native/nativeComposer').then((m) => m.setNativeComposerText(next, caret.start, caret.end))
-    },
     onEditLast: () => {
       const id = lastOwnMessageId(chatId, currentUserId)
       return id ? controller.edit(id) : false
@@ -180,7 +172,6 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
   const calc = !edit && ARITHMETIC.test(text) ? evaluateArithmeticExpression(text) : null
   const mentionOpen = input.mentionCandidates.length > 0
   const enterKeyHint = isTouchPhoneDevice() || sendShortcut === 'shift-enter' ? 'enter' : 'send'
-  const placeholder = edit ? t('w.composer.4c92ed') : t('w.composer.ae4564')
   const notices = [
     forwardNotice,
     input.calcError,
@@ -189,42 +180,8 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
       : '',
   ].filter((msg): msg is string => Boolean(msg))
 
-  const nativeHost = isNativeApp() ? (
-    <Suspense fallback={null}>
-      <NativeComposerHost
-      rootRef={rootRef}
-      chatId={chatId}
-      text={text}
-      placeholder={placeholder}
-      bar={bar}
-      canSend={canSend}
-      canEdit={canEdit ?? canSend}
-      overLimit={overLimit}
-      charCounter={counterCopy}
-      hasPendingFiles={pending.batch.items.length > 0}
-      mentionListId={mentionListId}
-      input={input}
-      onFiles={addFiles}
-      emojiOpen={emojiOpen}
-      onToggleEmoji={() => setEmojiOpen((open) => !open)}
-      onCloseEmoji={() => setEmojiOpen(false)}
-      onSend={submit}
-      onSendSticker={sendSticker}
-      onCancelBar={() => controller.cancel()}
-      onJumpTo={(messageId) => void jumpInChat(chatId, messageId)}
-      controller={controller}
-      notices={notices}
-      onActiveChange={setNativeActive}
-    />
-    </Suspense>
-  ) : null
-
-  if (nativeActive) return nativeHost
-
   return (
-    <>
-      {nativeHost}
-      <footer className="tg-compose" ref={rootRef} data-mode={bar.kind}>
+    <footer className="tg-compose" ref={rootRef} data-mode={bar.kind}>
         <div className="tg-compose__field">
           <ComposerBar
             chatId={chatId}
@@ -337,6 +294,5 @@ export function Composer({ chatId, currentUserId, members, session, canSend = tr
         </Suspense>
         <ComposerPendingDialog chatId={chatId} pending={pending} controller={controller} />
       </footer>
-    </>
   )
 }

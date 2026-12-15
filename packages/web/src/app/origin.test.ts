@@ -12,7 +12,7 @@ import { browserFetch } from './platform'
 
 const origWindow = globalThis.window
 
-function installWindow(origin: string, native = false) {
+function installWindow(origin: string) {
   const store = new Map<string, string>()
   const parsed = new URL(origin)
   ;(globalThis as unknown as { window: unknown }).window = {
@@ -30,7 +30,6 @@ function installWindow(origin: string, native = false) {
         store.delete(k)
       },
     },
-    ...(native ? { Capacitor: { isNativePlatform: () => true, getPlatform: () => 'ios' } } : {}),
   }
 }
 
@@ -40,7 +39,7 @@ afterEach(() => {
 
 describe('server origin resolution', () => {
   test('same-origin web leaves /api paths relative and uses page origin for sockets', () => {
-    installWindow('https://chat.sd-machine.online', false)
+    installWindow('https://chat.sd-machine.online')
     expect(serverOrigin()).toBe('')
     expect(isCrossOriginApi()).toBe(false)
     expect(resolveServerUrl('/api/chats')).toBe('/api/chats')
@@ -48,28 +47,21 @@ describe('server origin resolution', () => {
     expect(publicOrigin()).toBe('https://chat.sd-machine.online')
   })
 
-  test('Capacitor native defaults to production origin and never leaks capacitor:// in share links', () => {
-    installWindow('capacitor://localhost', true)
-    expect(serverOrigin()).toBe('https://chat.sd-machine.online')
-    expect(isCrossOriginApi()).toBe(true)
-    expect(resolveServerUrl('/api/attachments/1?key=abc')).toBe(
-      'https://chat.sd-machine.online/api/attachments/1?key=abc',
-    )
-    expect(resolveServerUrl('https://oss.example.com/file.jpg')).toBe('https://oss.example.com/file.jpg')
-    expect(resolveSocketUrl('/ws/room-1')).toBe('wss://chat.sd-machine.online/ws/room-1')
-    expect(publicOrigin()).toBe('https://chat.sd-machine.online')
-  })
-
   test('runtime override persists and rejects non-http schemes', () => {
-    installWindow('capacitor://localhost', true)
+    installWindow('https://chat.sd-machine.online')
     expect(setServerOrigin('https://staging.example.com///')).toBe('https://staging.example.com')
     expect(window.localStorage.getItem(SERVER_ORIGIN_STORAGE_KEY)).toBe('https://staging.example.com')
+    expect(isCrossOriginApi()).toBe(true)
     expect(resolveServerUrl('/api/users/me')).toBe('https://staging.example.com/api/users/me')
-    expect(setServerOrigin('javascript:alert(1)')).toBe('https://chat.sd-machine.online')
+    expect(resolveServerUrl('https://oss.example.com/file.jpg')).toBe('https://oss.example.com/file.jpg')
+    expect(resolveSocketUrl('/ws/room-1')).toBe('wss://staging.example.com/ws/room-1')
+    expect(publicOrigin()).toBe('https://staging.example.com')
+    expect(setServerOrigin('javascript:alert(1)')).toBe('')
   })
 
-  test('browserFetch preserves real Response getters in JavaScriptCore/iOS WKWebView while rewriting media URLs', async () => {
-    installWindow('capacitor://localhost', true)
+  test('browserFetch preserves Response getters while rewriting relative media URLs in cross-origin mode', async () => {
+    installWindow('https://web.example.com')
+    setServerOrigin('https://chat.sd-machine.online')
     let requestedUrl = ''
     ;(globalThis.window as unknown as { fetch: typeof fetch }).fetch = (async (input: string | URL | Request) => {
       requestedUrl = String(input)

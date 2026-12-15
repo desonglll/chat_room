@@ -6,7 +6,6 @@
 import type { NotificationDetailLevel } from '@tg/core'
 import { authStore, selectToken, settingsStore } from '@tg/core'
 import { apiClient } from '../../app/client'
-import { isNativeApp } from '../../app/native/detect'
 import { browserStorage } from '../../app/platform'
 import { awaitRegistration } from '../../app/pwa'
 
@@ -55,7 +54,6 @@ export async function pushState(): Promise<PushState> {
 }
 
 export async function pushStatus(): Promise<PushStatusSnapshot> {
-  if (isNativeApp()) return (await import('../../app/native/nativePush')).nativePushStatus()
   const fallbackLevel = settingsStore.getState().notificationDetailLevel
   const browserPermission: NotificationPermission | 'unsupported' =
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
@@ -102,7 +100,6 @@ export async function pushStatus(): Promise<PushStatusSnapshot> {
 export async function enablePush(detailLevel: NotificationDetailLevel | boolean): Promise<PushState> {
   const level: NotificationDetailLevel =
     typeof detailLevel === 'boolean' ? (detailLevel ? 'full' : 'minimal') : detailLevel
-  if (isNativeApp()) return (await import('../../app/native/nativePush')).enableNativePush(level)
   const registration = await awaitRegistration()
   const key = await vapidKey()
   if (!registration || !key) return 'unavailable'
@@ -131,7 +128,6 @@ export async function enablePush(detailLevel: NotificationDetailLevel | boolean)
 }
 
 export async function updatePushDetailLevel(level: NotificationDetailLevel): Promise<void> {
-  if (isNativeApp()) return (await import('../../app/native/nativePush')).updateNativePushDetailLevel(level)
   persistLocalDetailLevel(level)
   const registration = await awaitRegistration(1000)
   const subscription = await registration?.pushManager.getSubscription().catch(() => null)
@@ -146,7 +142,6 @@ export async function updatePushDetailLevel(level: NotificationDetailLevel): Pro
 }
 
 export async function disablePush(explicitToken?: string): Promise<PushState> {
-  if (isNativeApp()) return (await import('../../app/native/nativePush')).disableNativePush(explicitToken)
   const registration = await awaitRegistration(800)
   const subscription = await registration?.pushManager.getSubscription().catch(() => null)
   if (subscription) {
@@ -162,7 +157,6 @@ export async function disablePush(explicitToken?: string): Promise<PushState> {
 }
 
 export async function sendServerTestPush(): Promise<{ sent: number; failed: number; expired: number } | null> {
-  if (isNativeApp()) return (await import('../../app/native/nativePush')).sendNativeTestPush()
   const token = selectToken(authStore.getState())
   if (!token) return null
   const registration = await awaitRegistration(800)

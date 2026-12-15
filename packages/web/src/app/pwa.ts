@@ -6,7 +6,6 @@
  */
 import { createStore } from 'zustand/vanilla'
 import type { SettingsStore } from '@tg/core'
-import { isNativeApp } from './native/detect'
 
 interface InstallPromptEvent extends Event {
   prompt(): Promise<void>
@@ -35,7 +34,6 @@ function watchUpdates(found: ServiceWorkerRegistration): void {
 }
 
 export function registerPwa(settings: SettingsStore, navigate: (url: string) => void): void {
-  if (isNativeApp()) return
   const container = worker()
   if (!container || !import.meta.env.PROD) return
   const sendLimits = () => {
@@ -98,7 +96,6 @@ export function currentRegistration(): ServiceWorkerRegistration | null {
 
 /** Await an active SW registration (avoids racing `register('/sw.js')` on first open). */
 export async function awaitRegistration(timeoutMs = 2500): Promise<ServiceWorkerRegistration | null> {
-  if (isNativeApp()) return null
   if (registration) return registration
   const container = worker()
   if (!container) return null
