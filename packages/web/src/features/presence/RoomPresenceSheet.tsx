@@ -98,7 +98,7 @@ export function RoomPresenceSheet({ chatId, onClose }: { chatId: string; onClose
             实时在线成员{' '}
             {data ? `(${data.online_in_room_count} 在室 / ${data.online_total_count} 在线 / 共 ${data.total_members_count} 人)` : ''}
           </strong>
-          <button type="button" className="tg-ai-btn tg-ai-btn--ghost" onClick={onClose}>
+          <button type="button" className="tg-presence-sheet__close" onClick={onClose}>
             关闭
           </button>
         </div>

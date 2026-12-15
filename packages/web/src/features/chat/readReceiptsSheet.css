@@ -117,21 +117,3 @@
   color: var(--tg-text-tertiary);
   font-variant-numeric: tabular-nums;
 }
-
-.tg-bubble__delivery--reads {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  cursor: pointer;
-}
-
-.tg-bubble__read-count {
-  font-size: 0.68rem;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.9;
-}

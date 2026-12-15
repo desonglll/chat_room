@@ -3,6 +3,7 @@
  * no DOM). Covers the card's matrix in/out × text/image/reply/forward/edited, the tail rule,
  * and the no-overlap spacer contract.
  */
+import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { DisplayMessage } from '@tg/core'
@@ -149,6 +150,30 @@ describe('no-overlap spacer across every fixture', () => {
     expect(row).toContain('tg-bubble__meta-spacer')
     expect(html).toContain('aria-pressed="true"')
     expect(html).toContain('aria-label="👍 2 人"')
+  })
+
+  test('group read-count button keeps spacer width parity and eager CSS reset', () => {
+    const html = renderToStaticMarkup(
+      <MessageBubble
+        message={makeMessage({ sender_id: VIEWER, sender: '我', content: '打上了' })}
+        ctx={makeCtx({ isOutgoing: true })}
+        actions={{ ...ACTIONS, onViewReadReceipts: () => {} }}
+        viewerId={VIEWER}
+        delivery="read"
+        readSummary={{ readCount: 2, totalRecipients: 2 }}
+      />,
+    )
+    const meta = spanAt(html, 'tg-bubble__meta')
+    const spacer = spanAt(html, 'tg-bubble__meta-spacer')
+    expect(meta?.inner).toContain('class="tg-bubble__delivery tg-bubble__delivery--reads"')
+    expect(meta?.inner).toContain('<span class="tg-bubble__read-count">2/2</span>')
+    expect(spacer?.inner).toContain('<span class="tg-bubble__read-count">2/2</span>')
+
+    const metaCss = readFileSync(new URL('../styles/meta.css', import.meta.url), 'utf8')
+    expect(metaCss).toContain('.tg-bubble__delivery--reads')
+    expect(metaCss).toContain('.tg-bubble__read-count')
+    expect(metaCss).toContain('border: 0;')
+    expect(metaCss).toContain('padding: 0;')
   })
 })
 

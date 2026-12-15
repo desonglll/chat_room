@@ -46,6 +46,8 @@
 
 .tg-bubble__delivery {
   display: inline-flex;
+  align-items: center;
+  gap: 2px;
   color: var(--tg-msg-tick);
 }
 
@@ -53,17 +55,46 @@
   color: var(--tg-text-danger);
 }
 
-.tg-bubble__delivery--retry {
+.tg-bubble__delivery--retry,
+.tg-bubble__delivery--reads {
+  appearance: none;
+  margin: 0;
   padding: 0;
   border: 0;
   background: transparent;
+  font: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
   cursor: pointer;
+}
+
+.tg-bubble__delivery--retry {
   border-radius: var(--tg-radius-circle);
   transition: transform var(--tg-transition-press);
 }
 
 .tg-bubble__delivery--retry:hover {
   transform: scale(1.15);
+}
+
+.tg-bubble__delivery--reads {
+  border-radius: var(--tg-radius-xs, 4px);
+}
+
+.tg-bubble__delivery--reads:hover {
+  opacity: 0.8;
+}
+
+.tg-bubble__delivery--reads:focus-visible {
+  outline: var(--tg-focus-ring-width) solid var(--tg-focus-ring);
+  outline-offset: 1px;
+}
+
+.tg-bubble__read-count {
+  font-size: 0.68rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
 }
 
 @media (prefers-reduced-motion: reduce) {
