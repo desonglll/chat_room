@@ -153,6 +153,13 @@ interface AiInsightStoreState {
   closeComposerAssist(): void
 }
 
+const EMPTY_INSIGHTS: ChatAiInsight[] = []
+
+export const selectChatInsights =
+  (chatId: string) =>
+  (s: AiInsightStoreState): ChatAiInsight[] =>
+    s.byChat[chatId] ?? EMPTY_INSIGHTS
+
 export const aiInsightStore = createStore<AiInsightStoreState>()((set) => ({
   byChat: {},
   assistOpenChatId: '',

@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { composerStore } from '@tg/core'
 import { useStore } from 'zustand/react'
 import { showToast } from '../../app/toast'
-import { aiInsightStore, aiIntelligenceApi } from './aiIntelligenceApi'
+import { aiInsightStore, aiIntelligenceApi, selectChatInsights } from './aiIntelligenceApi'
 import './aiIntelligence.css'
 
 interface Props {
@@ -10,7 +10,7 @@ interface Props {
 }
 
 export function ProactiveInsightBanner({ chatId }: Props) {
-  const insights = useStore(aiInsightStore, (s) => s.byChat[chatId] ?? [])
+  const insights = useStore(aiInsightStore, selectChatInsights(chatId))
   const latest = insights[0] ?? null
 
   useEffect(() => {

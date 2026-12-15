@@ -6,6 +6,7 @@ import { jumpInChat } from '../chat/chatJumpBus'
 import {
   aiInsightStore,
   aiIntelligenceApi,
+  selectChatInsights,
   type ChatAnalysisSnapshot,
   type HybridAskResponse,
 } from './aiIntelligenceApi'
@@ -34,7 +35,7 @@ export function AiAnalystPanel({ chatId, onClose }: Props) {
   const [asking, setAsking] = useState(false)
   const [askHistory, setAskHistory] = useState<Array<{ q: string; res: HybridAskResponse }>>([])
   const [generatingInsight, setGeneratingInsight] = useState(false)
-  const insights = useStore(aiInsightStore, (s) => s.byChat[chatId] ?? [])
+  const insights = useStore(aiInsightStore, selectChatInsights(chatId))
 
   useEffect(() => {
     let active = true

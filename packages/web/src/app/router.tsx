@@ -8,7 +8,7 @@ import { lazy, Suspense } from 'react'
 import type { ReactNode } from 'react'
 import { authStore } from '@tg/core'
 import { useStore } from 'zustand/react'
-import { createBrowserRouter, Navigate, useLocation } from 'react-router-dom'
+import { createBrowserRouter, Navigate, useLocation, useRouteError } from 'react-router-dom'
 import { LoginPage } from '../features/auth/LoginPage'
 import { EmptyChatState } from '../features/shell/EmptyChatState'
 import { WorkspaceShell } from '../features/shell/WorkspaceShell'
@@ -62,9 +62,80 @@ const NotificationsPage = lazy(() => import('../features/notifications/Notificat
 /** A lazy route element; nothing shows while its chunk loads (it is small and local). */
 const suspended = (element: ReactNode) => <Suspense fallback={null}>{element}</Suspense>
 
+function RouteErrorFallback() {
+  const err = useRouteError()
+  const detail = err instanceof Error ? err.message : ''
+  return (
+    <div
+      role="alert"
+      style={{
+        minHeight: '100dvh',
+        display: 'grid',
+        placeItems: 'center',
+        padding: 24,
+        background: 'var(--tg-bg)',
+        color: 'var(--tg-text-primary)',
+      }}
+    >
+      <div
+        style={{
+          maxWidth: 420,
+          width: '100%',
+          padding: 24,
+          borderRadius: 16,
+          background: 'var(--tg-surface)',
+          border: '1px solid var(--tg-border)',
+          display: 'grid',
+          gap: 12,
+        }}
+      >
+        <strong style={{ fontSize: 16 }}>页面暂时出现异常</strong>
+        {detail ? (
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--tg-text-secondary)', wordBreak: 'break-word' }}>
+            {detail}
+          </p>
+        ) : null}
+        <div style={{ display: 'flex', gap: 10 }}>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            style={{
+              padding: '8px 14px',
+              borderRadius: 10,
+              border: 'none',
+              background: 'var(--tg-accent)',
+              color: 'var(--tg-text-on-accent)',
+              cursor: 'pointer',
+            }}
+          >
+            刷新页面
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              window.location.href = '/'
+            }}
+            style={{
+              padding: '8px 14px',
+              borderRadius: 10,
+              border: '1px solid var(--tg-border)',
+              background: 'var(--tg-surface-hover)',
+              color: 'var(--tg-text-primary)',
+              cursor: 'pointer',
+            }}
+          >
+            返回首页
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export const appRouter = createBrowserRouter([
   {
     path: '/login',
+    errorElement: <RouteErrorFallback />,
     element: (
       <AnonymousOnly>
         <LoginPage />
@@ -73,6 +144,7 @@ export const appRouter = createBrowserRouter([
   },
   {
     path: '/admin',
+    errorElement: <RouteErrorFallback />,
     element: (
       <RequireSession>
         <Suspense fallback={null}>
@@ -82,6 +154,7 @@ export const appRouter = createBrowserRouter([
     ),
   },
   {
+    errorElement: <RouteErrorFallback />,
     element: (
       <RequireSession>
         <WorkspaceShell />
